@@ -13,7 +13,8 @@ The releases of this fork are listed here. Everything below is the history of th
 
 - Buttons can switch to the next or previous page, or back to the page they were opened from ("Page action").
   Next and previous switch between the pages which have such a button.
-- `{page}` and `{pages}` in a button text show the page number and the number of pages.
+- `{page}` and `{pages}` in a button text show the page number and the number of pages. Pages with a next or
+  previous button count only those pages.
 - New commands: `NEXT_PAGE`, `PREVIOUS_PAGE`, `BACK`, `SET_SWITCH_PAGE_ACTION`, `SET_HORIZONTAL_ALIGNMENT`,
   `SET_BUTTONS`, `GET_BUTTON` and `GET_PAGE`.
 - `SET_BUTTONS` changes many buttons at once. It checks everything first, saves once and draws each button once.
