@@ -109,6 +109,15 @@ class DisplayGrid:
             # of a filter.
             return self.pages[page][button].last_result()
 
+    def render_image(self, page: int, button: int) -> Image.Image:
+        """Returns how a button looks. Only buttons of the current page are drawn all the time, so this draws
+        the button first if it was never shown."""
+        with self.lock:
+            pipeline = self.pages[page][button]
+            if pipeline.last_result() is None:
+                pipeline.execute(time())  # type: ignore [arg-type]
+            return pipeline.last_result()  # type: ignore [return-value]
+
     def set_keypress(self, button: int, active: bool):
         with self.lock:
             for filter in self.pages[self.current_page][button].filters:

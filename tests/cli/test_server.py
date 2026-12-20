@@ -8,6 +8,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from streamdeck_ui.cli import client as client_module
 from streamdeck_ui.cli import server
 from streamdeck_ui.cli.server import CLIStreamDeckServer
 
@@ -38,7 +39,7 @@ def user_umask():
 
 @pytest.fixture
 def cli(tmp_path, monkeypatch, user_umask):
-    monkeypatch.setattr(server.tempfile, "gettempdir", lambda: str(tmp_path))
+    monkeypatch.setattr(client_module.tempfile, "gettempdir", lambda: str(tmp_path))
     cli_server = CLIStreamDeckServer(MagicMock(), MagicMock())
     yield cli_server
     cli_server.stop()
@@ -71,7 +72,7 @@ def test_commands_started_while_running_inherit_user_umask(cli, user_umask):
 
 
 def test_server_exits_when_socket_cannot_be_bound(tmp_path, monkeypatch, user_umask):
-    monkeypatch.setattr(server.tempfile, "gettempdir", lambda: str(tmp_path / "missing"))
+    monkeypatch.setattr(client_module.tempfile, "gettempdir", lambda: str(tmp_path / "missing"))
     cli_server = CLIStreamDeckServer(MagicMock(), MagicMock())
 
     cli_server.start()

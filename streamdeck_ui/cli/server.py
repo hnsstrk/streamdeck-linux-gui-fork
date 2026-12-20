@@ -1,17 +1,22 @@
+import base64
 import json
 import optparse
 import os
 import socket
 import sys
-import tempfile
 from contextlib import suppress
 from threading import Event, Thread
-from time import monotonic
 from typing import Any, Optional
 
 from PySide6.QtCore import QObject, Qt, Signal, Slot
 
 from streamdeck_ui.api import StreamDeckServer
+from streamdeck_ui.cli.client import (
+    REPLY_TIMEOUT_SECOND,
+    default_socket_path,
+    read_json,
+    write_json,
+)
 from streamdeck_ui.cli.commands import (
     MAX_FONT_SIZE,
     MIN_FONT_SIZE,
@@ -22,52 +27,7 @@ from streamdeck_ui.cli.commands import (
 )
 from streamdeck_ui.model import PAGE_ACTIONS
 
-MAX_MESSAGE_BYTES = 16 * 1024 * 1024
-REPLY_TIMEOUT_SECOND = 30
-
-
-def _receive(sock: socket.socket, num_bytes: int, deadline: float) -> bytes:
-    """Receives the given number of bytes, or less if the other side closes the connection"""
-    data = bytearray()
-    while len(data) < num_bytes:
-        # A limit for the whole message, so sending single bytes cannot extend it
-        sock.settimeout(max(deadline - monotonic(), 0.001))
-        try:
-            chunk = sock.recv(min(num_bytes - len(data), 65536))
-        except socket.timeout:
-            raise ValueError("incomplete message, the connection timed out") from None
-        if not chunk:
-            break
-        data += chunk
-    return bytes(data)
-
-
-def read_json(sock: socket.socket, timeout: float) -> Any:
-    """Reads one message. Returns None if the connection was closed without sending anything."""
-    deadline = monotonic() + timeout
-    header = _receive(sock, 4, deadline)
-    if not header:
-        return None
-
-    num_bytes = int.from_bytes(header, "little")
-    if num_bytes > MAX_MESSAGE_BYTES:
-        raise ValueError(f"message too large: {num_bytes} bytes")
-    data = _receive(sock, num_bytes, deadline)
-    if len(header) < 4 or len(data) < num_bytes:
-        raise ValueError("incomplete message")
-
-    try:
-        return json.loads(data)
-    except ValueError as error:
-        raise ValueError(f"invalid JSON: {error}") from error
-
-
-def write_json(sock: socket.socket, data: dict) -> None:
-    binary_data = json.dumps(data).encode("utf-8")
-    num_bytes = len(binary_data)
-
-    sock.sendall(num_bytes.to_bytes(4, "little"))
-    sock.sendall(binary_data)
+ALWAYS_REPLY = ("set_buttons", "get_button", "get_page", "move_buttons", "get_image", "press_button")
 
 
 class CommandRequest:
@@ -151,9 +111,7 @@ class CLIStreamDeckServer:
 
     def _run(self):
         try:
-            tmpdir = tempfile.gettempdir()
-            filename = "streamdeck_ui.sock"
-            path = os.path.join(tmpdir, filename)
+            path = default_socket_path()
 
             if os.path.exists(path):
                 os.remove(path)
@@ -220,7 +178,8 @@ def execute():
         help="the action to be performed. valid options (case-insensitive): "
         + "SET_PAGE, SET_BRIGHTNESS, SET_TEXT, SET_ALIGNMENT, SET_CMD, SET_KEYS, SET_WRITE, SET_ICON, CLEAR_ICON, SET_STATE, "
         + "SET_BACKGROUND_COLOR, SET_FONT_COLOR, SET_FONT_SIZE, NEXT_PAGE, PREVIOUS_PAGE, BACK, SET_SWITCH_PAGE_ACTION, "
-        + "SET_HORIZONTAL_ALIGNMENT, SET_BUTTONS (reads a JSON list from stdin), GET_BUTTON, GET_PAGE",
+        + "SET_HORIZONTAL_ALIGNMENT, SET_BUTTONS (reads a JSON list from stdin), GET_BUTTON, GET_PAGE, "
+        + "MOVE_BUTTONS (reads a JSON list from stdin), GET_IMAGE, PRESS_BUTTON",
         metavar="NAME",
     )
 
@@ -309,7 +268,15 @@ def execute():
         dest="reply",
         default=False,
         help="wait for the command, print the reply as JSON and exit with 1 if the command failed. "
-        + "always on with SET_BUTTONS, GET_BUTTON and GET_PAGE",
+        + "always on with SET_BUTTONS, GET_BUTTON, GET_PAGE, MOVE_BUTTONS, GET_IMAGE and PRESS_BUTTON",
+    )
+
+    parser.add_option(
+        "--output",
+        type="string",
+        dest="output_path",
+        help="PNG file to write. used with GET_IMAGE",
+        metavar="PATH",
     )
 
     options, args = parser.parse_args(sys.argv)
@@ -499,39 +466,47 @@ def execute():
                 "button": options.button_index,
                 "alignment": options.button_text_alignment,
             }
-        elif action_name == "set_buttons":
+        elif action_name in ("set_buttons", "move_buttons"):
             try:
                 buttons = json.load(sys.stdin)
             except ValueError as json_error:
                 print(f"error: invalid JSON on stdin: {json_error}", file=sys.stderr)
                 sys.exit(1)
-            data = {"command": "set_buttons", "deck": options.deck_index, "buttons": buttons}
-        elif action_name == "get_button":
+            field = "buttons" if action_name == "set_buttons" else "moves"
+            data = {"command": action_name, "deck": options.deck_index, field: buttons}
+        elif action_name in ("get_button", "press_button"):
             if options.button_index is None:
                 print("error: --button not set...")
                 return
             data = {
-                "command": "get_button",
+                "command": action_name,
                 "deck": options.deck_index,
                 "page": options.page_index,
                 "button": options.button_index,
             }
         elif action_name == "get_page":
             data = {"command": "get_page", "deck": options.deck_index, "page": options.page_index}
+        elif action_name == "get_image":
+            if options.output_path is None:
+                print("error: --output not set...")
+                return
+            data = {
+                "command": "get_image",
+                "deck": options.deck_index,
+                "page": options.page_index,
+                "button": options.button_index,
+            }
 
     if data is None:
         return
 
-    wait_for_reply = options.reply or data["command"] in ("set_buttons", "get_button", "get_page")
+    wait_for_reply = options.reply or data["command"] in ALWAYS_REPLY
     if wait_for_reply:
         data["reply"] = True
 
     # Connect when the command is complete, because the server handles one connection at a time
     sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    tmpdir = tempfile.gettempdir()
-    file = "streamdeck_ui.sock"
-    path = os.path.join(tmpdir, file)
-    sock.connect(path)
+    sock.connect(default_socket_path())
     write_json(sock, data)
 
     if wait_for_reply:
@@ -546,4 +521,7 @@ def execute():
         if not reply["ok"]:
             print(f"error: {reply['error']}", file=sys.stderr)
             sys.exit(1)
+        if data["command"] == "get_image":
+            with open(options.output_path, "wb") as image_file:
+                image_file.write(base64.b64decode(reply.pop("image")))
         print(json.dumps(reply, ensure_ascii=False))

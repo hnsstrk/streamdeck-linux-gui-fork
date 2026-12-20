@@ -210,66 +210,70 @@ def handle_keypress(ui, deck_id: str, key: int, state: bool) -> None:
         if api.reset_dimmer(deck_id):
             return
 
-        page = api.get_page(deck_id)
-        command = api.get_button_command(deck_id, page, key)
-        keys = api.get_button_keys(deck_id, page, key)
-        write = api.get_button_write(deck_id, page, key)
-        brightness_change = api.get_button_change_brightness(deck_id, page, key)
-        switch_page = api.get_button_switch_page(deck_id, page, key)
-        switch_page_action = api.get_button_switch_page_action(deck_id, page, key)
-        switch_state = api.get_button_switch_state(deck_id, page, key)
+        press_button(ui, deck_id, api.get_page(deck_id), key)
 
-        if command:
-            try:
-                Popen(shlex.split(command))  # nosec, need to allow execution of arbitrary commands
-            except Exception as error:
-                print(f"The command '{command}' failed: {error}")
-                show_tray_warning_message("The command failed to execute.")
 
-        if keys:
-            try:
-                keyboard_press_keys(keys)
-            except Exception as error:
-                print(f"Could not press keys '{keys}': {error}")
-                show_tray_warning_message(f"Unable to perform key press action. {error}")
+def press_button(ui, deck_id: str, page: int, key: int) -> None:
+    """Runs the actions of a button"""
+    command = api.get_button_command(deck_id, page, key)
+    keys = api.get_button_keys(deck_id, page, key)
+    write = api.get_button_write(deck_id, page, key)
+    brightness_change = api.get_button_change_brightness(deck_id, page, key)
+    switch_page = api.get_button_switch_page(deck_id, page, key)
+    switch_page_action = api.get_button_switch_page_action(deck_id, page, key)
+    switch_state = api.get_button_switch_state(deck_id, page, key)
 
-        if write:
-            try:
-                keyboard_write(write)
-            except Exception as error:
-                print(f"Could not complete the write command: {error}")
-                show_tray_warning_message("Unable to perform write action.")
+    if command:
+        try:
+            Popen(shlex.split(command))  # nosec, need to allow execution of arbitrary commands
+        except Exception as error:
+            print(f"The command '{command}' failed: {error}")
+            show_tray_warning_message("The command failed to execute.")
 
-        if brightness_change:
-            try:
-                api.change_brightness(deck_id, brightness_change)
-            except Exception as error:
-                print(f"Could not change brightness: {error}")
-                show_tray_warning_message("Unable to change brightness.")
+    if keys:
+        try:
+            keyboard_press_keys(keys)
+        except Exception as error:
+            print(f"Could not press keys '{keys}': {error}")
+            show_tray_warning_message(f"Unable to perform key press action. {error}")
 
-        if switch_page or switch_page_action:
-            try:
-                new_page = api.switch_page(deck_id, switch_page_action, switch_page)
-                if _deck() == deck_id:
-                    select_page_tab(ui, new_page)
-            except ValueError as error:
-                show_tray_warning_message(f"Unable to perform switch page, {error}")
+    if write:
+        try:
+            keyboard_write(write)
+        except Exception as error:
+            print(f"Could not complete the write command: {error}")
+            show_tray_warning_message("Unable to perform write action.")
 
-        if switch_state:
-            switch_state_index = switch_state - 1
-            if switch_state_index in api.get_button_states(deck_id, page, key):
-                api.set_button_state(deck_id, page, key, switch_state_index)
-                if _deck() == deck_id:
-                    if _button() == key:
-                        for button_state in range(ui.button_states.count()):
-                            if ui.button_states.widget(button_state).property("button_state_id") == switch_state_index:
-                                ui.button_states.setCurrentIndex(button_state)
-                                break
-                    redraw_button(key)
-            else:
-                show_tray_warning_message(
-                    f"Unable to perform switch button state, the button state {switch_state} does not exist in your current settings"  # noqa: E713
-                )
+    if brightness_change:
+        try:
+            api.change_brightness(deck_id, brightness_change)
+        except Exception as error:
+            print(f"Could not change brightness: {error}")
+            show_tray_warning_message("Unable to change brightness.")
+
+    if switch_page or switch_page_action:
+        try:
+            new_page = api.switch_page(deck_id, switch_page_action, switch_page)
+            if _deck() == deck_id:
+                select_page_tab(ui, new_page)
+        except ValueError as error:
+            show_tray_warning_message(f"Unable to perform switch page, {error}")
+
+    if switch_state:
+        switch_state_index = switch_state - 1
+        if switch_state_index in api.get_button_states(deck_id, page, key):
+            api.set_button_state(deck_id, page, key, switch_state_index)
+            if _deck() == deck_id and _page() == page:
+                if _button() == key:
+                    for button_state in range(ui.button_states.count()):
+                        if ui.button_states.widget(button_state).property("button_state_id") == switch_state_index:
+                            ui.button_states.setCurrentIndex(button_state)
+                            break
+                redraw_button(key)
+        else:
+            show_tray_warning_message(
+                f"Unable to perform switch button state, the button state {switch_state} does not exist in your current settings"  # noqa: E713
+            )
 
 
 def _deck() -> Optional[str]:
@@ -476,6 +480,12 @@ def redraw_buttons() -> None:
             icon = api.get_button_icon_pixmap(deck_id, page_id, button.property("index"))
             if icon is not None:
                 button.setIcon(icon)
+
+
+def reload_buttons() -> None:
+    """Updates the window after buttons were moved by a command"""
+    redraw_buttons()
+    build_button_state_pages()
 
 
 def redraw_button(button_index: int) -> None:
@@ -1264,6 +1274,8 @@ def create_main_window(api: StreamDeckServer, app: QApplication) -> MainWindow:
     ui = main_window.ui
     # allow call redraw_button from ui instance
     ui.redraw_button = redraw_button  # type: ignore [attr-defined]
+    ui.reload_buttons = reload_buttons  # type: ignore [attr-defined]
+    ui.press_button = partial(press_button, ui)  # type: ignore [attr-defined]
 
     api.streamdeck_keys.key_pressed.connect(partial(handle_keypress, ui))
 

@@ -7,6 +7,7 @@ from dataclasses import asdict
 from functools import partial
 from typing import Any, Dict, Iterable, List, Optional, Set, Tuple, Union
 
+from PIL import Image
 from PIL.ImageQt import ImageQt
 from PySide6.QtCore import QObject, Signal
 from PySide6.QtGui import QImage, QPixmap
@@ -497,6 +498,44 @@ class StreamDeckServer:
         if visible:
             self.display_handlers[serial_number].synchronize()
 
+    def move_buttons(self, serial_number: str, moves: List[Tuple[Tuple[int, int], Tuple[int, int], bool]]) -> None:
+        """Moves complete buttons with all their states, one after the other. The state is saved once.
+
+        :param serial_number: The Stream Deck serial number
+        :type serial_number: str
+        :param moves: For each move the page and button to take, the page and button to put it, and whether to swap
+        them. Without swapping, the target has to be empty. The caller has to check that the buttons exist.
+        :type moves: List[Tuple[Tuple[int, int], Tuple[int, int], bool]]
+        """
+        pages = self.state[serial_number].buttons
+        empty = ButtonMultiState(states={0: ButtonState()})
+        old = {place: pages[place[0]].get(place[1]) for move in moves for place in move[:2]}
+        new = {place: button or deepcopy(empty) for place, button in old.items()}
+
+        for index, (source, target, swap) in enumerate(moves):
+            if not swap and source != target and new[target] != empty:
+                raise ValueError(
+                    f"moves[{index}]: the button {target[1]} on page {target[0]} is not empty, set swap to swap them"
+                )
+            new[source], new[target] = new[target], new[source]
+
+        changed = {place for place in new if new[place] is not old[place]}
+        if not changed:
+            return
+        for page, button in changed:
+            pages[page][button] = new[(page, button)]
+        try:
+            self._save_state()
+        except Exception:
+            for page, button in changed:
+                old_button = old[(page, button)]
+                if old_button is None:
+                    del pages[page][button]
+                else:
+                    pages[page][button] = old_button
+            raise
+        self._render_buttons(serial_number, changed | self._update_page_numbers(serial_number))
+
     def swap_buttons(self, serial_number: str, page: int, source_button: int, target_button: int) -> None:
         """Swaps the properties of the source and target buttons"""
         temp = self.state[serial_number].buttons[page][source_button]
@@ -594,6 +633,22 @@ class StreamDeckServer:
     def get_button_background_color(self, serial_number: str, page: int, button: int) -> str:
         """Returns the background color set for the specified button"""
         return self._button_state(serial_number, page, button).background_color
+
+    def render_image(self, serial_number: str, page: int, button: Optional[int] = None) -> Image.Image:
+        """Returns how a button looks, or the whole page if there is no button. The page does not have to be shown."""
+        display_handler = self.display_handlers[serial_number]
+        if button is not None:
+            return display_handler.render_image(page, button).convert("RGB")
+
+        rows, columns = self.get_deck_layout(serial_number)
+        width, height = display_handler.size
+        gap = width // 8
+        image = Image.new("RGB", (columns * (width + gap) + gap, rows * (height + gap) + gap), "#303030")
+        for index in range(rows * columns):
+            row, column = divmod(index, columns)
+            position = (gap + column * (width + gap), gap + row * (height + gap))
+            image.paste(display_handler.render_image(page, index).convert("RGB"), position)
+        return image
 
     def get_button_icon_pixmap(self, serial_number: str, page: int, button: int) -> Optional[QPixmap]:
         """Returns the QPixmap value for the given button (streamdeck, page, button)"""

@@ -1,9 +1,16 @@
+import base64
+import io
 import os
 import re
 import typing as tp
 
 from streamdeck_ui.api import StreamDeckServer
-from streamdeck_ui.model import PAGE_ACTION_BACK, PAGE_ACTION_NEXT, PAGE_ACTION_PREVIOUS, PAGE_ACTIONS
+from streamdeck_ui.model import (
+    PAGE_ACTION_BACK,
+    PAGE_ACTION_NEXT,
+    PAGE_ACTION_PREVIOUS,
+    PAGE_ACTIONS,
+)
 from streamdeck_ui.ui_main import Ui_MainWindow
 
 MIN_FONT_SIZE = 6
@@ -188,6 +195,96 @@ class GetPageCommand:
                 for button in range(api.decks_by_serial[deck_id].key_count())
             ],
         }
+
+
+class MoveButtonsCommand:
+    """Moves complete buttons, also to other pages. Everything is checked before the first button is moved."""
+
+    def __init__(self, cfg):
+        self.deck_index = cfg.get("deck")
+        self.moves = cfg["moves"]
+        if not isinstance(self.moves, list):
+            raise ValueError("moves must be a list")
+
+    def execute(self, api: StreamDeckServer, ui):
+        deck_id = get_deck_id(ui, self.deck_index)
+        moves = []
+        for index, entry in enumerate(self.moves):
+            try:
+                moves.append(self._check_entry(api, deck_id, entry))
+            except ValueError as error:
+                raise ValueError(f"moves[{index}]: {error}") from error
+        api.move_buttons(deck_id, moves)
+        if deck_id == get_deck_id(ui, None):
+            ui.reload_buttons()
+        return {"moved": len(moves)}
+
+    @staticmethod
+    def _check_entry(api: StreamDeckServer, deck_id: str, entry: tp.Any) -> tp.Tuple[tp.Any, tp.Any, bool]:
+        if not isinstance(entry, dict):
+            raise ValueError("must be an object")
+        unknown = set(entry) - {"from", "to", "swap"}
+        if unknown:
+            raise ValueError(f"unknown field {min(unknown)!r}")
+        swap = entry.get("swap", False)
+        if not isinstance(swap, bool):
+            raise ValueError(f"swap must be true or false: {swap!r}")
+        places = []
+        for name in ("from", "to"):
+            place = entry.get(name)
+            if not isinstance(place, dict) or set(place) != {"page", "button"}:
+                raise ValueError(f"{name} must be an object with page and button")
+            api.check_button(deck_id, place["page"], place["button"])
+            places.append((place["page"], place["button"]))
+        return places[0], places[1], swap
+
+
+class GetImageCommand:
+    """Returns how a page or a button looks, as a PNG image encoded with base64"""
+
+    def __init__(self, cfg):
+        self.deck_index = cfg.get("deck")
+        self.page_index = cfg.get("page")
+        self.button_index = cfg.get("button")
+
+    def execute(self, api: StreamDeckServer, ui):
+        deck_id = get_deck_id(ui, self.deck_index)
+        page = api.get_page(deck_id) if self.page_index is None else self.page_index
+        if self.button_index is None:
+            api.check_page(deck_id, page)
+        else:
+            api.check_button(deck_id, page, self.button_index)
+        image = api.render_image(deck_id, page, self.button_index)
+        data = io.BytesIO()
+        image.save(data, "PNG")
+        return {
+            "page": page,
+            "width": image.width,
+            "height": image.height,
+            "image": base64.b64encode(data.getvalue()).decode(),
+        }
+
+
+class PressButtonCommand:
+    """Does what a key press does. The button does not have to be on the current page."""
+
+    def __init__(self, cfg):
+        self.deck_index = cfg.get("deck")
+        self.page_index = cfg.get("page")
+        self.button_index = cfg["button"]
+        self.expected_command = cfg.get("expected_command")
+
+    def execute(self, api: StreamDeckServer, ui):
+        deck_id = get_deck_id(ui, self.deck_index)
+        page = api.get_page(deck_id) if self.page_index is None else self.page_index
+        api.check_button(deck_id, page, self.button_index)
+        command = api.get_button_values(deck_id, page, self.button_index)["command"]
+        if self.expected_command is not None and self.expected_command != command:
+            raise ValueError("the button has another command than expected, nothing was pressed")
+        # A key press on a dimmed deck only wakes it up, but this one is always meant for the button
+        api.reset_dimmer(deck_id)
+        ui.press_button(deck_id, page, self.button_index)
+        return {"page": page, "button": self.button_index}
 
 
 class SetButtonStateCommand:
@@ -444,6 +541,12 @@ def create_command(cfg: dict) -> tp.Optional[Command]:
         return GetButtonCommand(cfg)
     elif cfg["command"] == "get_page":
         return GetPageCommand(cfg)
+    elif cfg["command"] == "move_buttons":
+        return MoveButtonsCommand(cfg)
+    elif cfg["command"] == "get_image":
+        return GetImageCommand(cfg)
+    elif cfg["command"] == "press_button":
+        return PressButtonCommand(cfg)
     elif cfg["command"] == "set_horizontal_alignment":
         return SetButtonTextHorizontalAlignmentCommand(cfg)
     elif cfg["command"] == "set_brightness":

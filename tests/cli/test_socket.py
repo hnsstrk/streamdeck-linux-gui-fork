@@ -11,6 +11,7 @@ import pytest
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QToolButton
 
+from streamdeck_ui.cli import client as client_module
 from streamdeck_ui.cli import server
 from streamdeck_ui.cli.server import CLIStreamDeckServer, read_json, write_json
 from streamdeck_ui.gui import build_device
@@ -70,7 +71,7 @@ def window(api_and_window):  # noqa: F811 - fixture
 @pytest.fixture
 def client(qtbot, window, tmp_path, monkeypatch):
     main_window, api = window
-    monkeypatch.setattr(server.tempfile, "gettempdir", lambda: str(tmp_path))
+    monkeypatch.setattr(client_module.tempfile, "gettempdir", lambda: str(tmp_path))
     cli = CLIStreamDeckServer(api, main_window.ui)
     cli.start()
     qtbot.waitUntil(lambda: cli.sock.gettimeout() is not None)
@@ -258,7 +259,7 @@ def test_key_press_while_commands_arrive(client, window):
 def test_stop_does_not_wait_for_the_main_thread(qtbot, window, tmp_path, monkeypatch):
     """The main thread stops the server, so it cannot run a command at that time"""
     main_window, api = window
-    monkeypatch.setattr(server.tempfile, "gettempdir", lambda: str(tmp_path))
+    monkeypatch.setattr(client_module.tempfile, "gettempdir", lambda: str(tmp_path))
     cli = CLIStreamDeckServer(api, main_window.ui)
     cli.start()
     qtbot.waitUntil(lambda: cli.sock.gettimeout() is not None)
