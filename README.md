@@ -1,11 +1,62 @@
 # streamdeck-linux-gui (personal fork)
 
+**English** · [Deutsch](README-de.md)
+
+A user interface for the Elgato Stream Deck on Linux, with extra functions for scripts and for switching pages.
+
 > [!IMPORTANT]
 > **This is a fork of [streamdeck-linux-gui](https://github.com/streamdeck-linux-gui/streamdeck-linux-gui).** It is not affiliated with the original project. Thanks to its authors and contributors, whose work this is built on.
 >
 > **This fork is developed with AI.** The changes compared to the original are written by AI (Claude Code).
 >
 > **It exists because of a personal need.** There is no support, no roadmap and no promise that it is suitable for anyone else. If you are looking for the stable original, please use [streamdeck-linux-gui](https://github.com/streamdeck-linux-gui/streamdeck-linux-gui).
+
+![The main window with an example layout](docs/art/fork-window.png)
+
+The original is [in maintenance mode](https://github.com/streamdeck-linux-gui/streamdeck-linux-gui/discussions/203) and does not accept new features. It recommends [StreamController](https://github.com/StreamController/StreamController) and [OpenDeck](https://github.com/nekename/OpenDeck) as alternatives.
+
+## What it can do
+
+From the original:
+
+* Buttons with an icon, text or both, also with animated GIFs
+* Run commands, press hotkeys and write text
+* Several pages, several states per button and several Stream Decks
+* Change the brightness and dim the display automatically
+* Export and import the configuration
+
+Added in this fork:
+
+* Set colors, font size and text alignment from the command line
+* Change many buttons with one command
+* Read the values of buttons and pages, and get a reply to each command
+* Buttons for the next page, the previous page and back
+* Page numbers in the button text
+
+## Installation
+
+These steps install this fork. PyPI, the AUR and distribution packages contain the original. Remove it first, because both use the same names.
+
+1. Install `git`, [pipx](https://pipx.pypa.io/) and the library `hidapi` with your package manager. Python 3.10 to 3.14 is needed.
+
+2. Allow access to the Stream Deck:
+
+   ```bash
+   sudo curl -o /etc/udev/rules.d/60-streamdeck.rules https://raw.githubusercontent.com/hnsstrk/streamdeck-linux-gui-fork/fork/udev/60-streamdeck.rules
+   sudo udevadm control --reload
+   sudo udevadm trigger
+   ```
+
+3. Install the program and start it:
+
+   ```bash
+   pipx install "git+https://github.com/hnsstrk/streamdeck-linux-gui-fork@v4.1.5+fork.2"
+   streamdeck
+   ```
+
+`streamdeck -n` starts it without showing the window. To start it at login, create a [systemd service](docs/installation/systemd.md).
+
+This fork is used on Arch Linux with KDE Plasma. Other distributions are not tested.
 
 ## What is different in this fork
 
@@ -24,6 +75,8 @@ The setting "Page action" of a button controls how it switches the page:
 `{page}` and `{pages}` in the text of a button are replaced by the page number and the number of pages, for example `{page}/{pages}`. On pages with a next or previous button, only those pages are counted. On all other pages, all pages are counted.
 
 ### Commands
+
+![A button page with colors, text and page numbers set by commands](docs/art/fork-deck.png)
 
 `streamdeckc` has these additional commands:
 
@@ -117,102 +170,16 @@ The Python package, the commands (`streamdeck`, `streamdeckc`) and the configura
 
 The configuration file has the same format version as in the original. The only new field, `switch_page_action`, is written only if it is set. The original ignores it, uses `switch_page` instead and drops the field when it saves.
 
-The rest of this README comes from the original project and is adapted only where it would be wrong for this fork.
+## Help
 
-_________________
+* [How to enter commands, keys and text](docs/index.md#help)
+* [Troubleshooting](docs/troubleshooting.md)
+* If **Press Keys** or **Write Text** does nothing, check the access to `uinput`. The udev rules from the installation allow it.
+* Scripts need a first line such as `#!/bin/bash`.
+* If the Stream Deck is not found, unplug it and plug it in again, or try another USB port.
 
-[![streamdeck_ui - Linux compatible UI for the Elgato Stream Deck](docs/art/logo_large.png)](https://github.com/streamdeck-linux-gui/streamdeck-linux-gui)
-_________________
+Please do not report problems with this fork to the original project.
 
-[![License](https://img.shields.io/github/license/mashape/apistatus.svg)](LICENSE)
-[![Imports: isort](https://img.shields.io/badge/%20imports-isort-%231674b1?style=flat&labelColor=ef8336)](https://timothycrosley.github.io/isort/)
+## License
 
-_________________
-
-**streamdeck-linux-gui** A Linux compatible UI for the Elgato Stream Deck.
-
-The original project is itself a fork and drop-in replacement for [streamdeck_ui](https://github.com/timothycrosley/streamdeck-ui), which was abandoned after its original owner disappeared.
-
-> [!WARNING]
-> THE ORIGINAL PROJECT IS IN MAINTENANCE MODE ONLY! This is its notice:
-> Pull requests for critical bug fixes, dependency updates or documentation are accepted to keep the application functional; however, no new features will be accepted.
-> Further information on this decision is available on [GitHub Discussions](https://github.com/streamdeck-linux-gui/streamdeck-linux-gui/discussions/203).
->
-> We recommend that you search for an alternative application. In particular, we recommend:
-> - [StreamController](https://github.com/StreamController/StreamController): "An elegant Linux app for the Elgato Stream Deck with support for plugins"
-> - [OpenDeck](https://github.com/nekename/OpenDeck): "Linux software for the Stream Deck with support for original Elgato Stream Deck plugins"
-
-All credit to the orignal authors, and the many contributors to the project.
-
-![Streamdeck UI Usage Example](docs/art/example.gif)
-
-## Key Features
-
-* **Linux Compatible**: Enables usage of Stream Deck devices (Original, MK2, Mini and XL) on Linux.
-* **Multi-device**: Enables connecting and configuring multiple Stream Decks on one computer.
-* **Brightness Control**: Supports controlling the brightness from both the configuration UI and buttons on the device itself.
-* **Configurable Button Display**: Icons + Text, Icon Only, and Text Only configurable per button on the Stream Deck.
-* **Multi-Action Support**: Run commands, write text and press hotkey combinations at the press of a single button on your Stream Deck.
-* **Button Pages**: streamdeck_ui supports multiple pages of buttons and dynamically setting up buttons to switch between those pages.
-* **Auto Reconnect**: Automatically and gracefully reconnects, in the case the device is unplugged and replugged in.
-* **Import/Export**: Supports saving and restoring Stream Deck configuration.
-* **Drag/Drop**: Move buttons by simply drag and drop.
-* **Drag/Drop Image**: Configure a button image by dragging it from your file manager onto the button.
-* **Auto Dim**: Configure the Stream Deck to automatically dim the display after a period of time. A button press wakes it up again.
-* **Animated icons**: Use an animated gif to liven things up a bit.
-* **Runs under systemd**: Run automatically in the background as a systemd --user service.
-* **Stream Deck Pedal**: Supports actions when pressing pedals.
-
-# Documentation
-
-Communication with the Stream Deck is powered by the [Python Elgato Stream Deck Library](https://github.com/abcminiuser/python-elgato-streamdeck#python-elgato-stream-deck-library).
-
-The documentation of the original project is available at [https://streamdeck-linux-gui.github.io/streamdeck-linux-gui/](https://streamdeck-linux-gui.github.io/streamdeck-linux-gui/)
-
-## Installation
-
-PyPI, the AUR, distribution packages and the [precooked scripts](#precooked-scripts) install the original, not this fork. To install this fork, set up the dependencies and udev rules with the guide for your distribution below, but skip the step that installs the application itself, because it installs the original. Then clone this repository and run in its directory:
-
-```bash
-python -m build --wheel --no-isolation
-python -m installer -p $HOME/.local dist/*.whl
-```
-
-This needs the Python packages `build`, `installer` and `poetry-core`. Remove the original first.
-
-## Installation Guides
-
-These guides were written for the original project:
-
-* [Arch/Manjaro](docs/installation/arch.md)
-* [CentOS](docs/installation/centos.md)
-* [Fedora](docs/installation/fedora.md)
-* [NixOS](docs/installation/nixos.md)
-* [openSUSE](docs/installation/opensuse.md)
-* [Ubuntu/Mint](docs/installation/ubuntu.md)
-
-Once you're up and running, consider installing a [systemd service](docs/installation/systemd.md).
-
-> Use the [troubleshooting](docs/troubleshooting.md) guide or [search](https://github.com/streamdeck-linux-gui/streamdeck-linux-gui/issues?q=is%3Aissue) the issues of the original project for guidance. If you cannot find the issue there, please try searching on the original at [streamdeck_ui](https://github.com/timothycrosley/streamdeck-ui/issues?q=is%3Aissue++).
-
-### Precooked Scripts
-
-These scripts install the original, not this fork. There are scripts for setting up streamdeck_ui on [Debian/Ubuntu](scripts/ubuntu_install.sh) and [Fedora](scripts/fedora_install.sh).
-
-## Updating Documentation
-
-Documentation is powered by mkdocs-material, and its on the [docs](docs/) folder. Install it with `pip install mkdocs-material` and run `mkdocs serve` to see the changes locally.
-
-## Development & Contributions
-
-This fork has no support and no process for contributions or feature requests. Please do not report problems with this fork to the original project.
-
-If a problem also occurs in the original, it belongs there: see its [issues](https://github.com/streamdeck-linux-gui/streamdeck-linux-gui/issues), [discussions](https://github.com/streamdeck-linux-gui/streamdeck-linux-gui/discussions) and [contributing guide](https://github.com/streamdeck-linux-gui/streamdeck-linux-gui/blob/main/docs/contributing/contributing-guide.md).
-
-## Known issues
-
-* There is no pip package of this fork. Please install from source.
-* Streamdeck uses [evdev](https://python-evdev.readthedocs.io/) with `uinput` for simulating **Key Presses** and **Write Text**. If these actions do not work, verify your `uinput` permissions and udev setup from the installation guides.
-* **Key Press** or **Write Text** does not work on Fedora (outside of the streamdeck itself), which is not particularly useful. However, still do a lot with the **Command** feature.
-* Some users have reported that the Stream Deck device does not work on all on specific USB ports, as it draws quite a bit of power and/or has [strict bandwidth requirements](https://github.com/timothycrosley/streamdeck-ui/issues/69#issuecomment-715887397). Try a different port.
-* If you are executing a shell script from the Command feature - remember to add the shebang at the top of your file, for the language in question. `#!/bin/bash` or `#!/usr/bin/python3` etc. The streamdeck may appear to lock up if you don't under some distros.
+[MIT](LICENSE), like the original.

@@ -1,224 +1,185 @@
-[![streamdeck_ui - Linux kompatibles UI für das Elgato Stream Deck](art/logo_large.png)](https://timothycrosley.github.io/streamdeck-ui/)
-_________________
+# streamdeck-linux-gui (persönlicher Fork)
 
-[![PyPI version](https://badge.fury.io/py/streamdeck-ui.svg)](http://badge.fury.io/py/streamdeck-ui)
-[![Test Status](https://github.com/timothycrosley/streamdeck-ui/workflows/Test/badge.svg?branch=master)](https://github.com/timothycrosley/streamdeck-ui/actions?query=workflow%3ATest)
-[![codecov](https://codecov.io/gh/timothycrosley/streamdeck-ui/branch/master/graph/badge.svg)](https://codecov.io/gh/timothycrosley/streamdeck-ui)
-[![Join the chat at https://gitter.im/timothycrosley/streamdeck-ui](https://badges.gitter.im/timothycrosley/streamdeck-ui.svg)](https://gitter.im/timothycrosley/streamdeck-ui?utm_source=badge&utm_medium=badge&utm_campaign=pr-badge&utm_content=badge)
-[![License](https://img.shields.io/github/license/mashape/apistatus.svg)](https://pypi.python.org/pypi/streamdeck-ui/)
-[![Downloads](https://pepy.tech/badge/streamdeck-ui)](https://pepy.tech/project/streamdeck-ui)
-[![Code style: black](https://img.shields.io/badge/code%20style-black-000000.svg)](https://github.com/psf/black)
-[![Imports: isort](https://img.shields.io/badge/%20imports-isort-%231674b1?style=flat&labelColor=ef8336)](https://timothycrosley.github.io/isort/)
+[English](README.md) · **Deutsch**
 
-_________________
+Eine Bedienoberfläche für das Elgato Stream Deck unter Linux, mit zusätzlichen Funktionen für Skripte und zum Blättern.
 
-[Lese die neueste Dokumentation](https://timothycrosley.github.io/streamdeck-ui/)
-[Release notes](CHANGELOG.md)
-_________________
+> [!IMPORTANT]
+> **Das ist ein Fork von [streamdeck-linux-gui](https://github.com/streamdeck-linux-gui/streamdeck-linux-gui).** Er gehört nicht zum Originalprojekt. Danke an alle, die daran gearbeitet haben. Dieser Fork baut auf ihrer Arbeit auf.
+>
+> **Dieser Fork wird mit KI entwickelt.** Die Änderungen gegenüber dem Original schreibt eine KI (Claude Code).
+>
+> **Er ist aus persönlichem Bedarf entstanden.** Es gibt keinen Support, keinen Fahrplan und kein Versprechen, dass er für andere taugt. Wer das stabile Original sucht, nimmt bitte [streamdeck-linux-gui](https://github.com/streamdeck-linux-gui/streamdeck-linux-gui).
 
-> WARNUNG: Diese Dokumentation ist veraltet und möglicherweise nicht korrekt.
+![Das Hauptfenster mit einer Beispielbelegung](docs/art/fork-window.png)
 
-**streamdeck_ui** Ein Linux kompatibles UserInterface für das Elgato Stream Deck.
+Das Original ist [im Wartungsmodus](https://github.com/streamdeck-linux-gui/streamdeck-linux-gui/discussions/203) und nimmt keine neuen Funktionen an. Als Alternativen empfiehlt es [StreamController](https://github.com/StreamController/StreamController) und [OpenDeck](https://github.com/nekename/OpenDeck).
 
-![Streamdeck UI Usage Example](art/example.gif)
+## Was es kann
 
-## Eigenschaften
+Aus dem Original:
 
-* **Linux Kompatibel**: Ermöglicht die Nutzung aller Stream Deck Geräte mit Linux ohne code zu benötigen.
-* **Mehrere Geräte**: Ermöglicht die Verbindung und Konfiguration mehrere Stream Deck Geräte an einem Computer.
-* **Helligkeits-Steuerung**: Unterstützt die Einstellung der Helligkeit von der Konfigurations-Oberfläche und den Knöpfen am Gerät selbst.
-* **Konfigurierbares Tastenbild**: Icon + Text, nur Icon und nur Text sind pro Taste des Stream Decks konfigurierbar.
-* **Multi-Action Unterstützung**: Kommandos starten, Text schreiben und Hotkey-Kombinationen drücken mit einem einzigen Tastendruck auf dem Stream Deck.
-* **Tasten-Seiten**: streamdeck_ui bietet mehrere Seiten von Tasten mit dynamischer Einstellung von Tasten zum Umschalten zwischen ihnen.
-* **Automatisches Wiederverbinden**: Das Gerät wird automatisch und problemlos wieder verbunden, falls das Gerät ab- und wieder angesteckt wurde.
-* **Import/Export**: Bietet das Abspeichern und Wiederherstellen ganzer Stream Deck Konfigurationen.
+* Tasten mit Icon, Text oder beidem, auch mit animierten GIFs
+* Befehle starten, Tastenkürzel drücken und Text schreiben
+* Mehrere Seiten, mehrere Zustände je Taste und mehrere Stream Decks
+* Helligkeit ändern und die Anzeige automatisch abdunkeln
+* Konfiguration exportieren und importieren
 
-Die Kommunikation mit dem Streamdeck erfolgt durch die [Python Elgato Stream Deck Library](https://github.com/abcminiuser/python-elgato-streamdeck#python-elgato-stream-deck-library).
+Neu in diesem Fork:
 
-## Linux Schnellstart
+* Farben, Schriftgröße und Textausrichtung über die Kommandozeile setzen
+* Viele Tasten mit einem Befehl ändern
+* Werte von Tasten und Seiten auslesen und auf jeden Befehl eine Antwort bekommen
+* Tasten für die nächste Seite, die vorige Seite und zurück
+* Seitenzahlen im Text einer Taste
 
-**Python 3.10** wird benötigt. Sie können die Version, die sie installiert haben, überprüfen mit `python3 --version`.
+## Installation
 
-### Vorgefertigte Skripte
+Diese Schritte installieren den Fork. PyPI, das AUR und die Pakete der Distributionen enthalten das Original. Entferne es vorher, weil beide dieselben Namen verwenden.
 
-Es gibt fertige Skripte um streamdeck_ui auf [Debian/Ubuntu](scripts/ubuntu_install.sh) und [Fedora](scripts/fedora_install.sh) zu installieren.
+1. Installiere `git`, [pipx](https://pipx.pypa.io/) und die Bibliothek `hidapi` über deine Paketverwaltung. Nötig ist Python 3.10 bis 3.14.
 
-### Manuelle Installation
+2. Erlaube den Zugriff auf das Stream Deck:
 
-Um streamdeck_ui unter Linux zu verwenden, müssen einige System-Bibliotheken als Voraussetzung installiert werden.
-Die Namen dieser Bibliotheken können, abhängig von ihrem Betriebssystem, variieren.  
-Debian / Ubuntu:
+   ```bash
+   sudo curl -o /etc/udev/rules.d/60-streamdeck.rules https://raw.githubusercontent.com/hnsstrk/streamdeck-linux-gui-fork/fork/udev/60-streamdeck.rules
+   sudo udevadm control --reload
+   sudo udevadm trigger
+   ```
 
-```bash
-sudo apt install python3-pip libhidapi-libusb0 libxcb-xinerama0
-```
+3. Installiere das Programm und starte es:
 
-Fedora:
+   ```bash
+   pipx install "git+https://github.com/hnsstrk/streamdeck-linux-gui-fork@v4.1.5+fork.2"
+   streamdeck
+   ```
 
-```bash
-sudo dnf install python3-pip python3-devel hidapi
-```
+`streamdeck -n` startet es ohne Fenster. Für den Start bei der Anmeldung richtest du einen [systemd-Dienst](docs/installation/systemd.md) ein (Anleitung auf Englisch).
 
-Wenn sie die GNOME shell verwenden, könnten sie eine Erweiterung, die den [KStatusNotifierItem/AppIndicator Support](https://extensions.gnome.org/extension/615/appindicator-support/) bietet, manuell installieren müssen um das Tray-Icon anzuzeigen.
+Dieser Fork läuft unter Arch Linux mit KDE Plasma. Andere Distributionen sind nicht getestet.
 
-Um streamdeck_ui ohne root-Rechte zu benutzen, müssen sie ihrem user vollen Zugriff auf das Gerät erlauben.
+## Was in diesem Fork anders ist
 
-Fügen sie die folgenden udev rules mit Hilfe ihres Editors hinzu:
+Grundlage ist Version 4.1.5 des Originals. Die Änderungen jeder Version stehen im [Changelog](CHANGELOG.md#changes-in-this-fork) (auf Englisch).
 
-```bash
-sudoedit /etc/udev/rules.d/70-streamdeck.rules
-# Wenn das nicht funktioniert, versuchen sie:
-sudo nano /etc/udev/rules.d/70-streamdeck.rules
-```
+### Seitenaktion
 
-Fügen sie die folgenden Zeilen ein:
+Die Einstellung „Page action“ legt fest, wie eine Taste die Seite wechselt:
 
-```ini
-SUBSYSTEM=="usb", ATTRS{idVendor}=="0fd9", TAG+="uaccess"
-```
+* **Go to page**: öffnet die Seite, die unter „Switch Page“ steht, wie im Original.
+* **Next page** und **Previous page**: blättern durch alle Seiten, auf denen eine Taste mit einer dieser beiden Aktionen liegt. Nach der letzten Seite kommt wieder die erste. Seiten ohne eine solche Taste werden übersprungen und eignen sich deshalb als Unterseiten.
+* **Back**: kehrt zu der Seite zurück, von der aus eine Unterseite geöffnet wurde, auch über mehrere Ebenen. Der Rückweg wird nicht gespeichert, und wer im Fenster eine Seite auswählt, löscht ihn. Ohne Rückweg öffnet die Taste die Seite unter „Switch Page“. Gibt es die nicht, öffnet sie die erste Seite, durch die geblättert wird. Fehlt auch die, bleibt die Seite stehen und es erscheint eine Warnung.
 
-Aktivieren sie die Regeln:
+### Seitenzahlen im Text einer Taste
 
-```bash
-sudo udevadm trigger
-```
+`{page}` und `{pages}` im Text einer Taste werden durch die Seitenzahl und die Anzahl der Seiten ersetzt, zum Beispiel `{page}/{pages}`. Auf Seiten mit einer Taste für die nächste oder vorige Seite zählen nur solche Seiten. Auf allen anderen zählen alle.
 
-Die Installation der Anwendung selbst erfolgt via pip:
+### Befehle
+
+![Eine Seite mit Farben, Texten und Seitenzahl, gesetzt über Befehle](docs/art/fork-deck.png)
+
+`streamdeckc` kennt diese zusätzlichen Befehle:
 
 ```bash
-pip3 install streamdeck-ui --user
+# Hintergrundfarbe und Schriftfarbe, als #rrggbb
+streamdeckc --action SET_BACKGROUND_COLOR --page 0 --button 3 --color "#8b1a1a"
+streamdeckc --action SET_FONT_COLOR --page 0 --button 3 --color "#ffffff"
+
+# Schriftgröße, von 6 bis 72
+streamdeckc --action SET_FONT_SIZE --page 0 --button 3 --size 18
+
+# Waagerechte Textausrichtung: left, center oder right
+streamdeckc --action SET_HORIZONTAL_ALIGNMENT --page 0 --button 3 --alignment left
+
+# Seitenaktion einer Taste: goto, next, previous oder back
+streamdeckc --action SET_SWITCH_PAGE_ACTION --page 0 --button 7 --page-action next
+
+# Die Seite wechseln wie eine Taste mit dieser Seitenaktion
+streamdeckc --action NEXT_PAGE
+streamdeckc --action PREVIOUS_PAGE
+streamdeckc --action BACK
+
+# Die Werte einer Taste oder einer ganzen Seite als JSON ausgeben
+streamdeckc --action GET_BUTTON --page 0 --button 3
+streamdeckc --action GET_PAGE --page 0
 ```
 
-Stellen sie sicher, dass `$HOME/.local/bin` in ihrem PATH enthalten ist.  
-Wenn das nicht der Fall ist, fügen sie
+Seiten und Tasten werden ab 0 gezählt. Nur der Wert `switch_page` zählt ab 1, wie „Switch Page“ im Fenster, und 0 heißt, dass er nicht gesetzt ist. Ohne `--page` gilt die aktive Seite. Änderungen werden in der Konfiguration gespeichert und betreffen den aktuellen Zustand einer Taste.
 
-```ini
-PATH=$PATH:$HOME/.local/bin
-```
+`GET_PAGE` liefert auch die aktive Seite (`current_page`), die vorhandenen Seiten (`pages`) und die Seiten, durch die geblättert wird (`page_cycle`).
 
-an das Ende ihrer shell Konfigurationsdatei (wahrscheinlich .bashrc in ihrem home directory) hinzu.
-
-Jetzt können sie `streamdeck` starten um mit der Konfiguration zu beginnen.
+`SET_BUTTONS` ändert viele Tasten auf einmal. Der Befehl liest eine JSON-Liste von der Standardeingabe:
 
 ```bash
-streamdeck
+streamdeckc --action SET_BUTTONS <<'EOF'
+[
+  {"page": 0, "button": 3, "text": "Mail", "background_color": "#8b1a1a", "font_size": 18},
+  {"page": 0, "button": 4, "text": "Musik", "switch_page": 2}
+]
+EOF
 ```
 
-Es wird empfohlen `streamdeck` in die Autostart-Liste ihrer Fenster-Umgebung aufzunehmen. Wenn sie es verwenden wollen ohne dass das Benutzer-Interface angezeigt wird, verwenden sie`streamdeck -n`.
+Jeder Eintrag braucht `button`. Ohne `page` gilt die aktive Seite. Felder, die in einem Eintrag fehlen, bleiben unverändert. Diese Felder lassen sich setzen:
 
-## Allgemeiner Schnellstart
+| Feld | Wert |
+|---|---|
+| `text`, `command` | Text |
+| `icon` | Pfad einer vorhandenen Datei |
+| `background_color`, `font_color` | `#rrggbb` |
+| `font_size` | 6 bis 72, oder 0 für den Standard |
+| `text_vertical_align` | `top`, `middle-top`, `middle`, `middle-bottom` oder `bottom` |
+| `text_horizontal_align` | `left`, `center` oder `right` |
+| `switch_page` | Nummer einer vorhandenen Seite, ab 1 gezählt, oder 0 für keine |
+| `switch_page_action` | `next`, `previous` oder `back`; leer für „Go to page“ |
 
-Auf anderen Betriebssystemen müssen sie die benötigten [Abhängigkeiten](https://github.com/abcminiuser/python-elgato-streamdeck#package-dependencies) der Bibliothek installieren.
-Danach verwenden sie pip zur Installation der Anwendung:
+Ein leerer Text setzt ein Feld zurück, außer bei `font_size` und `switch_page`. Zuerst werden alle Einträge geprüft. Ist einer davon ungültig, ändert sich keine Taste.
+
+### Antwort und Exit-Code
+
+Normalerweise schickt `streamdeckc` den Befehl nur ab und meldet nicht, ob er geklappt hat. Mit `--reply` wartet es, gibt die Antwort als JSON aus und endet mit 1, wenn der Befehl gescheitert ist. `SET_BUTTONS`, `GET_BUTTON` und `GET_PAGE` machen das immer.
 
 ```bash
-pip3 install streamdeck-ui --user
-streamdeck
+streamdeckc --action SET_TEXT --page 0 --button 3 --text "Mail" --reply
 ```
 
-Beachten sie auch die Anleitungen für
+Fehlt eine nötige Option wie `--button`, gibt `streamdeckc` einen Fehler aus und schickt nichts ab, endet aber trotzdem mit 0.
 
-* [Arch/Manjaro](docs/installation/arch.md)
-* [CentOS](docs/installation/centos.md)
-* [Fedora](docs/installation/fedora.md)
-* [NixOS](docs/installation/nixos.md)
-* [openSUSE](docs/installation/opensuse.md)
-* [Ubuntu/Mint](docs/installation/ubuntu.md)
+### Socket
+
+Skripte können Befehle auch direkt an den Unix-Socket `streamdeck_ui.sock` schicken. Er liegt im Verzeichnis für temporäre Dateien, meist `/tmp`. Eine Nachricht besteht aus einer Länge von 4 Byte (Little Endian) und so vielen Bytes JSON. Jede Verbindung nimmt einen Befehl an. Mit `"reply": true` kommt die Antwort im selben Format zurück: `"ok": true` und das Ergebnis, oder `"ok": false` und ein `error`.
+
+```python
+import json, os, socket, tempfile
+
+command = {"command": "get_button", "page": 0, "button": 3, "reply": True}
+
+with socket.socket(socket.AF_UNIX) as sock:
+    sock.connect(os.path.join(tempfile.gettempdir(), "streamdeck_ui.sock"))
+    data = json.dumps(command).encode()
+    sock.sendall(len(data).to_bytes(4, "little") + data)
+    with sock.makefile("rb") as stream:
+        size = int.from_bytes(stream.read(4), "little")
+        print(json.loads(stream.read(size)))
+```
+
+Befehlsnamen schreibt man hier klein. Bei `set_buttons` steht die Liste im Feld `buttons`. Die Befehle, die es schon im Original gibt, und die für Farben und Schriftgröße brauchen außerdem das Feld `deck`, und `page`, wenn sie eine Taste ändern. Beide dürfen `null` sein.
+
+### Verträglichkeit mit dem Original
+
+Das Python-Paket, die Befehle (`streamdeck`, `streamdeckc`) und die Konfigurationsdatei heißen wie im Original. Installiere deshalb nur eines von beiden. Die Version dieses Forks endet auf `+fork.N`.
+
+Die Konfigurationsdatei hat dieselbe Formatversion wie im Original. Das einzige neue Feld, `switch_page_action`, wird nur geschrieben, wenn es gesetzt ist. Das Original beachtet es nicht, verwendet stattdessen `switch_page` und lässt das Feld beim Speichern weg.
 
 ## Hilfe
 
-### Befehl (Command)
+* [Befehle, Tasten und Text eingeben](docs/index.md#help) (auf Englisch)
+* [Fehlersuche](docs/troubleshooting.md) (auf Englisch)
+* Wenn **Press Keys** oder **Write Text** nichts tut, prüfe den Zugriff auf `uinput`. Die udev-Regeln aus der Installation erlauben ihn.
+* Skripte brauchen eine erste Zeile wie `#!/bin/bash`.
+* Wird das Stream Deck nicht gefunden, stecke es aus und wieder ein oder nimm einen anderen USB-Anschluss.
 
-Geben sie einen Befehl in das Feld "Command" ein, um ihn auszuführen. In Ubuntu/Fedora starten sie ein Terminal mit `gnome-terminal`, `obs` startet OBS.
+Bitte melde Probleme mit diesem Fork nicht beim Originalprojekt.
 
-#### Beispiele (Ubuntu)
+## Lizenz
 
-Sie können ein tool wie `xdotool` verwenden, um mit anderen Programmen zu interagieren.
-
-Finden sie das Fenster, das mit `Meet -` beginnt, und setzen sie den Fokus darauf. Das hilft ihnen, wenn sie eine Google Meet Sitzung auf irgend einem Tab haben, die aber hinter anderen Fenstern verloren gegangen ist.
-
-```bash
-xdotool search --name '^Meet - .+$' windowactivate 
-```
-
-> Der Meeting-Tab muss aktiv sein wenn sie mehrere Tabs offen haben, da der Fenstertitel vom derzeit aktiven Tab gesetzt wird.
-
-Finden sie das Fenster, das mit `Meet -` beginnt, und senden sie `ctrl+d` dorthin. Das bewirkt das Umschalten der Stummschaltung (mute button) in Google Meet.
-
-```bash
-xdotool search --name '^Meet - .+$' windowactivate --sync key ctrl+d
-```
-
-Drehen sie die System-Lautstärke um einen gewissen Prozentsatz hoch (oder runter). Wir nehmen an, sie verwenden PulseAudio/Alsa Mixer.
-
-```bash
-amixer -D pulse sset Master 20%+
-```
-
-Wenn sie einen Befehl abgeben wollen der shell-script spezifische Dinge wie `&&` oder `|` enthält, dann starten sie ihn via bash. Dieser Befehl wird de Fokus auf Firefox setzen, indem es `wmctrl` nutzt, und dann den Fokus auf den ersten Tab verschieben:
-
-```bash
-bash -c "wmctrl -a firefox  && xdotool key alt+1"
-```
-
-### Tasten drücken
-
-Simuliert Tasten-Kombinationen (hot keys). Grundsätzlich werden Tasten, die gleichzeitig betätigt werden, mit einem `+` Zeichen verbunden. Trennen sie Tasten-Kombinationen mit einem `,` , wenn zusätzliche Kombinationen benötigt werden. Die Zeichenfolge `alt+F4,f` zum Beispiel bedeutet drücke und halte `alt`, gefolgt von `F4` und lass dann beide los. Drücke anschließend `f` und lass es wieder los.
-
-Verwenden sie Tasten-Namen direkt (zum Beispiel `t`, `capslock` oder `numpad_divide`).
-Hex-Keysyms aus Tools wie `xev` (zum Beispiel `0x74`, `0xffe5`, `0xffaf`) werden vom `evdev` Backend nicht unterstützt.
-
-> Sie können das Tool `evtest` verwenden, um das Verhalten einer Taste zu prüfen und auf einen `evdev` Tasten-Namen zuzuordnen.
->
-> Verwenden sie `comma` oder `plus`, wenn sie ein `,` oder ein `+` *ausgeben* wollen.
->
-> Verwenden sie `delay <n>` um eine Verzögerung einzufügen, wobei `<n>` die Anzahl (float oder integer) der Sekunden ist. Wenn `<n>` nicht angegeben wird, wird eine Standardverzögerung von 0.5 Sekundenverwendet. Wenn `<n>` nicht als gültige Zahl erkannt wird, erfolgt keine Verzögerung.
->
-
-#### Beispiele
-
-* `F11` - drückt F11. Wenn der Fokus auf einem Browser ist, schaltet das zwischen Vollbild und Normalbild hin und her.
-* `alt+F4` - schließt das aktuelle Fenster.
-* `ctrl+w` - schließt den aktuellen Browser-Tab.
-* `cmd+left` - verkleinert das Fenster auf seine linke Hälfte. Achtung, `cmd` ist die **super** Taste (entsprechend der Windows Taste).
-* `alt+plus` - drückt die  alt und die `+` Taste gleichzeitin.
-* `alt+delay+F4` - drücke alt, warte dann 0.5 Sekunden, drücke dann F4. Lass beide Tasten los.
-* `1,delay,delay,2,delay,delay,3` - tippe 123 mit 1-Sekunden Pausen zwischen den Tastendrucken (unter Verwendung der Standardpausen).
-* `1,delay 1,2,delay 1,3` - tippe 123 mit 1-Sekunden Pausen zwischen den Tastendrucken (unter Verwendung selbst definierter Pausen).
-* `e,c,h,o,space,",t,e,s,t,",enter` - tippe `echo "test"` und drücke Enter.
-* `ctrl+alt+t` - öffnet in vielen Desktop-Umgebungen ein neues Terminalfenster.
-* `capslock` - Caps Lock umschalten.
-* `numpad_divide` - Die `/` Taste im Ziffernblock der Tastatur.
-
-Die unterstützten Tasten-Namen stammen aus den `evdev` Tasten plus Aliasen in `streamdeck_ui/modules/keyboard.py`.
-
-Die `super` Taste (Windows-Taste) kann bei einigen Linux-Versionen problematisch sein. Statt der Tastendruck-Funktion können sie dann die Befehls-Funktion wie folgt benutzen. In diesem Beispiel wollen wir die `Super` Taste und `4` drücken, was die Anwendung Nummer 4 ihrer Favoriten startet (Ubuntu).
-
-```bash
-xdotool key "Super_L+4"
-```
-
-### Text schreiben
-
-Das ist ein schneller Weg um längere Textstücke zu schreiben (Wort für Wort). Beachten sie, dass anders als in der Tastendruck-Funtion,
-hier keine Spezial-(Modifikations-)Tasten akzeptiert werden. Wenn sie jedoch Enter drücken (um eine neue Zeile zu beginnen) wird auch Enter bei der Ausgabe ausgegeben.
-
-#### Beispiele
-
-```console
-Unfortunately that's a hard no.
-Kind regards,
-Joe
-```
-
-![nope](art/nope.gif)
-
-## bekannte Probleme
-
-Stellen sie sicher, dass sie die neueste Version verwenden mit `pip3 show streamdeck-ui`. Vergleichen sie es mit: [![PyPI version](https://badge.fury.io/py/streamdeck-ui.svg)](http://badge.fury.io/py/streamdeck-ui)
-
-* Streamdeck verwendet [evdev](https://python-evdev.readthedocs.io/) mit `uinput` zur Simulation von **Tasten-Betätigungen** und **Text schreiben**. Wenn das nicht funktioniert, prüfen sie die `uinput`-Berechtigungen und die udev-Konfiguration aus den Installationsanleitungen.
-* **Taste drücken** oder **Text schreiben** funktioniert nicht unter Fedora (außerhalb von streamdeck selbst), was nicht besonders hilfreich ist. Die **Befehls-Funktion** kann aber trotzdem eine Menge.
-* Version [1.0.2](https://pypi.org/project/streamdeck-ui/) hat keine Fehler-Behandlung bei der **Befehls-** und der **Taste drücken** Funktion. Deshalb müssen sie vorsichtig sein - ein ungültiger Befehl oder Tastendruck stoppt auch alle anderen Prozesse. Bitte upgraden sie zur neuesten Version.
-* Einige Anwender haben berichtet, dass das Stream Deck Gerätnicht an allen USB-ports funktioniert, da es einiges an Strom verbraucht und/oder [strenge Bandbreitenanforderungen](https://github.com/timothycrosley/streamdeck-ui/issues/69#issuecomment-715887397) hat. Versuchen sie einen anderen Anschluß.
-* Wenn sie einen shell script mit der Befehls-Funktion ausführen, vergessen sie nicht das shebang für die entsprechende Sprache am Anfangihrer Datei haben. `#!/bin/bash` oder `#!/usr/bin/python3` etc. Das streamdeck könnte sich andernfalls unter einigen Distros aufhängen.
+[MIT](LICENSE), wie das Original.
