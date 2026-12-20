@@ -50,7 +50,7 @@ These steps install this fork. PyPI, the AUR and distribution packages contain t
 3. Install the program and start it:
 
    ```bash
-   pipx install "git+https://github.com/hnsstrk/streamdeck-linux-gui-fork@v4.1.5+fork.2"
+   pipx install "git+https://github.com/hnsstrk/streamdeck-linux-gui-fork@v4.1.5+fork.3"
    streamdeck
    ```
 
@@ -134,9 +134,50 @@ Each entry needs `button`. Without `page`, the active page is used. Fields that 
 
 An empty string resets a field, except for `font_size` and `switch_page`. All entries are checked first. If one of them is invalid, no button is changed.
 
+### Moving, drawing and pressing buttons
+
+```bash
+# Move complete buttons, also to other pages. Reads a JSON list from stdin
+streamdeckc --action MOVE_BUTTONS <<'EOF'
+[
+  {"from": {"page": 0, "button": 3}, "to": {"page": 2, "button": 5}},
+  {"from": {"page": 0, "button": 4}, "to": {"page": 0, "button": 6}, "swap": true}
+]
+EOF
+
+# Save a picture of a page, or of one button with --button. The page does not have to be shown
+streamdeckc --action GET_IMAGE --page 2 --output page.png
+
+# Do the same as a key press
+streamdeckc --action PRESS_BUTTON --page 0 --button 3
+```
+
+The moves run one after the other. A target has to be empty, unless `swap` is set: then both buttons change places. If one move is invalid, no button is moved. Buttons that open a page still open the same page number afterwards.
+
+### MCP server for AI assistants
+
+With the optional program `streamdeck-linux-gui-mcp`, AI assistants that support the [Model Context Protocol](https://modelcontextprotocol.io) can work with the buttons of the running program. It needs Python 3.11 or newer and the package `mcp`. An example with pipx and Claude Code:
+
+```bash
+pipx inject streamdeck-linux-gui "mcp>=2.4,<3"
+claude mcp add streamdeck -- "$(pipx environment --value PIPX_LOCAL_VENVS)/streamdeck-linux-gui/bin/streamdeck-linux-gui-mcp"
+```
+
+| Tool | What it does |
+|---|---|
+| `get_page`, `find_buttons` | read the buttons of a page, or search all pages |
+| `render_page` | returns a picture of a page or a button |
+| `set_appearance` | changes text, icon, colors, font size and alignment |
+| `move_buttons` | moves buttons, also to other pages |
+| `show_page` | shows a page on the Stream Deck |
+| `set_action` | changes what a button does, only with `--allow-actions` |
+| `press_button` | presses a button, only with `--allow-press` |
+
+The last two can start any program, so they are off by default. Both need the current command of the button and do nothing if it is a different one. They also ask the client to confirm each call with you, but whether that happens is up to the client. The assistant sees the texts and commands of your buttons, so don't keep passwords in them.
+
 ### Reply and exit code
 
-By default, `streamdeckc` only sends the command and does not report whether it worked. With `--reply`, it waits, prints the reply as JSON and exits with 1 if the command failed. `SET_BUTTONS`, `GET_BUTTON` and `GET_PAGE` always do this.
+By default, `streamdeckc` only sends the command and does not report whether it worked. With `--reply`, it waits, prints the reply as JSON and exits with 1 if the command failed. `SET_BUTTONS`, `GET_BUTTON`, `GET_PAGE`, `MOVE_BUTTONS`, `GET_IMAGE` and `PRESS_BUTTON` always do this.
 
 ```bash
 streamdeckc --action SET_TEXT --page 0 --button 3 --text "Mail" --reply
@@ -162,7 +203,7 @@ with socket.socket(socket.AF_UNIX) as sock:
         print(json.loads(stream.read(size)))
 ```
 
-Command names are lowercase here. For `set_buttons`, the list goes into the field `buttons`. The commands that already exist in the original, and those for colors and font size, also need the field `deck`, and `page` if they change a button. Both can be `null`.
+Command names are lowercase here. For `set_buttons`, the list goes into the field `buttons`, for `move_buttons` into `moves`. `get_image` returns the PNG file in the field `image`, encoded with base64. `press_button` takes an optional `expected_command` and does nothing if the button has another command. The commands that already exist in the original, and those for colors and font size, also need the field `deck`, and `page` if they change a button. Both can be `null`.
 
 ### Compatibility with the original
 

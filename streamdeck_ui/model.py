@@ -7,6 +7,21 @@ PAGE_ACTION_BACK = "back"
 PAGE_ACTIONS = (PAGE_ACTION_NEXT, PAGE_ACTION_PREVIOUS, PAGE_ACTION_BACK)
 
 
+CONTENT_FIELDS = (
+    "text",
+    "icon",
+    "background_color",
+    "keys",
+    "write",
+    "command",
+    "switch_page",
+    "switch_page_action",
+    "switch_state",
+    "brightness_change",
+)
+"Fields of a button that show or do something. A button where none of them is set is empty, even if it has a font"
+
+
 @dataclass
 class ButtonState:
     text: str = ""

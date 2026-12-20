@@ -65,6 +65,15 @@ def test_move_to_a_button_which_was_never_used(api, ui):
     assert api.get_button_text(SERIAL, 1, 2) == "State 0"
 
 
+def test_move_to_a_button_which_only_has_a_text_alignment(api, ui):
+    _clear(api, 1, 2)
+    api.state[SERIAL].buttons[1][2].states[0].text_vertical_align = "bottom"
+
+    _run(api, ui, "move_buttons", moves=[{"from": _place(0, 0), "to": _place(1, 2)}])
+
+    assert api.get_button_text(SERIAL, 1, 2) == "State 0"
+
+
 def test_moves_run_one_after_the_other(api, ui):
     for button, text in enumerate("abc"):
         api.state[SERIAL].buttons[0][button].states[0].text = text

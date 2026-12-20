@@ -32,6 +32,7 @@ from streamdeck_ui.display.image_filter import ImageFilter
 from streamdeck_ui.display.text_filter import TextFilter
 from streamdeck_ui.logger import logger
 from streamdeck_ui.model import (
+    CONTENT_FIELDS,
     PAGE_ACTION_BACK,
     PAGE_ACTION_NEXT,
     PAGE_ACTIONS,
@@ -67,6 +68,11 @@ class StreamDeckSignalEmitter(QObject):
     detached = Signal(str)
     "A signal that is raised whenever a StreamDeck is detached. "
     cpu_changed = Signal(str, int)
+
+
+def _is_empty(button: ButtonMultiState) -> bool:
+    """Returns whether a button shows nothing and does nothing"""
+    return not any(getattr(state, field) for state in button.states.values() for field in CONTENT_FIELDS)
 
 
 class StreamDeckServer:
@@ -513,7 +519,7 @@ class StreamDeckServer:
         new = {place: button or deepcopy(empty) for place, button in old.items()}
 
         for index, (source, target, swap) in enumerate(moves):
-            if not swap and source != target and new[target] != empty:
+            if not swap and source != target and not _is_empty(new[target]):
                 raise ValueError(
                     f"moves[{index}]: the button {target[1]} on page {target[0]} is not empty, set swap to swap them"
                 )

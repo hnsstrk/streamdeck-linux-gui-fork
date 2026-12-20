@@ -12,7 +12,6 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QToolButton
 
 from streamdeck_ui.cli import client as client_module
-from streamdeck_ui.cli import server
 from streamdeck_ui.cli.server import CLIStreamDeckServer, read_json, write_json
 from streamdeck_ui.gui import build_device
 from tests.common import STREAMDECK_SERIAL as SERIAL

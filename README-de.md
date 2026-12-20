@@ -50,7 +50,7 @@ Diese Schritte installieren den Fork. PyPI, das AUR und die Pakete der Distribut
 3. Installiere das Programm und starte es:
 
    ```bash
-   pipx install "git+https://github.com/hnsstrk/streamdeck-linux-gui-fork@v4.1.5+fork.2"
+   pipx install "git+https://github.com/hnsstrk/streamdeck-linux-gui-fork@v4.1.5+fork.3"
    streamdeck
    ```
 
@@ -134,9 +134,50 @@ Jeder Eintrag braucht `button`. Ohne `page` gilt die aktive Seite. Felder, die i
 
 Ein leerer Text setzt ein Feld zurück, außer bei `font_size` und `switch_page`. Zuerst werden alle Einträge geprüft. Ist einer davon ungültig, ändert sich keine Taste.
 
+### Tasten verschieben, abbilden und drücken
+
+```bash
+# Ganze Tasten verschieben, auch auf andere Seiten. Liest eine JSON-Liste von der Standardeingabe
+streamdeckc --action MOVE_BUTTONS <<'EOF'
+[
+  {"from": {"page": 0, "button": 3}, "to": {"page": 2, "button": 5}},
+  {"from": {"page": 0, "button": 4}, "to": {"page": 0, "button": 6}, "swap": true}
+]
+EOF
+
+# Ein Bild einer Seite speichern, mit --button das einer Taste. Die Seite muss nicht angezeigt sein
+streamdeckc --action GET_IMAGE --page 2 --output seite.png
+
+# Dasselbe tun wie ein Tastendruck
+streamdeckc --action PRESS_BUTTON --page 0 --button 3
+```
+
+Die Tasten werden der Reihe nach verschoben. Das Ziel muss leer sein, außer mit `swap`: Dann tauschen beide Tasten den Platz. Ist ein Eintrag ungültig, wird keine Taste verschoben. Tasten, die eine Seite öffnen, öffnen danach weiter dieselbe Seitennummer.
+
+### MCP-Server für KI-Assistenten
+
+Mit dem optionalen Programm `streamdeck-linux-gui-mcp` können KI-Assistenten, die das [Model Context Protocol](https://modelcontextprotocol.io) beherrschen, mit den Tasten des laufenden Programms arbeiten. Es braucht Python 3.11 oder neuer und das Paket `mcp`. Ein Beispiel mit pipx und Claude Code:
+
+```bash
+pipx inject streamdeck-linux-gui "mcp>=2.4,<3"
+claude mcp add streamdeck -- "$(pipx environment --value PIPX_LOCAL_VENVS)/streamdeck-linux-gui/bin/streamdeck-linux-gui-mcp"
+```
+
+| Werkzeug | Was es tut |
+|---|---|
+| `get_page`, `find_buttons` | Tasten einer Seite lesen oder alle Seiten durchsuchen |
+| `render_page` | liefert ein Bild einer Seite oder einer Taste |
+| `set_appearance` | ändert Text, Icon, Farben, Schriftgröße und Ausrichtung |
+| `move_buttons` | verschiebt Tasten, auch auf andere Seiten |
+| `show_page` | zeigt eine Seite auf dem Stream Deck an |
+| `set_action` | ändert, was eine Taste tut, nur mit `--allow-actions` |
+| `press_button` | drückt eine Taste, nur mit `--allow-press` |
+
+Die letzten beiden können jedes Programm starten und sind deshalb ohne diese Optionen aus. Beide brauchen das aktuelle Kommando der Taste und tun nichts, wenn es ein anderes ist. Außerdem bitten sie den Client, jeden Aufruf bestätigen zu lassen; ob das geschieht, entscheidet der Client. Der Assistent sieht Texte und Kommandos deiner Tasten, Passwörter gehören also nicht hinein.
+
 ### Antwort und Exit-Code
 
-Normalerweise schickt `streamdeckc` den Befehl nur ab und meldet nicht, ob er geklappt hat. Mit `--reply` wartet es, gibt die Antwort als JSON aus und endet mit 1, wenn der Befehl gescheitert ist. `SET_BUTTONS`, `GET_BUTTON` und `GET_PAGE` machen das immer.
+Normalerweise schickt `streamdeckc` den Befehl nur ab und meldet nicht, ob er geklappt hat. Mit `--reply` wartet es, gibt die Antwort als JSON aus und endet mit 1, wenn der Befehl gescheitert ist. `SET_BUTTONS`, `GET_BUTTON`, `GET_PAGE`, `MOVE_BUTTONS`, `GET_IMAGE` und `PRESS_BUTTON` machen das immer.
 
 ```bash
 streamdeckc --action SET_TEXT --page 0 --button 3 --text "Mail" --reply
@@ -162,7 +203,7 @@ with socket.socket(socket.AF_UNIX) as sock:
         print(json.loads(stream.read(size)))
 ```
 
-Befehlsnamen schreibt man hier klein. Bei `set_buttons` steht die Liste im Feld `buttons`. Die Befehle, die es schon im Original gibt, und die für Farben und Schriftgröße brauchen außerdem das Feld `deck`, und `page`, wenn sie eine Taste ändern. Beide dürfen `null` sein.
+Befehlsnamen schreibt man hier klein. Bei `set_buttons` steht die Liste im Feld `buttons`, bei `move_buttons` in `moves`. `get_image` liefert die PNG-Datei im Feld `image`, kodiert als Base64. `press_button` nimmt zusätzlich `expected_command` an und tut nichts, wenn die Taste ein anderes Kommando hat. Die Befehle, die es schon im Original gibt, und die für Farben und Schriftgröße brauchen außerdem das Feld `deck`, und `page`, wenn sie eine Taste ändern. Beide dürfen `null` sein.
 
 ### Verträglichkeit mit dem Original
 

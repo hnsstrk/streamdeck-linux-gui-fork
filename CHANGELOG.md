@@ -7,6 +7,17 @@ All changes (including pre-releases) are now visible in the github release page 
 
 The releases of this fork are listed here. Everything below is the history of the original project.
 
+## 4.1.5+fork.3 - 20 December 2026
+
+### Features
+
+- An optional MCP server, `streamdeck-linux-gui-mcp`. With it, AI assistants can read, find, draw, change and move
+  buttons. Changing actions and pressing buttons has to be allowed with an option each.
+- `MOVE_BUTTONS` moves complete buttons with all their states, also to other pages.
+- `GET_IMAGE` saves a picture of a page or a button. The page does not have to be shown.
+- `PRESS_BUTTON` does the same as a key press.
+- `streamdeck_ui.cli.client` is a client for the command socket that only needs the standard library.
+
 ## 4.1.5+fork.2 - 20 December 2026
 
 ### Features
