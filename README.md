@@ -9,22 +9,113 @@
 
 ## What is different in this fork
 
-Based on version 4.1.5 of the original. `streamdeckc` can also change the colors and the font size of a button:
+Based on version 4.1.5 of the original. The changes of each version are listed in the [changelog](CHANGELOG.md#changes-in-this-fork).
+
+### Page action
+
+The setting "Page action" of a button controls how it switches the page:
+
+* **Go to page**: opens the page set in "Switch Page", as in the original.
+* **Next page** and **Previous page**: switch between all pages that have a button with one of these two actions. After the last of these pages comes the first one again. Pages without such a button are skipped, so they can be used as subpages.
+* **Back**: returns to the page from which a subpage was opened. This also works over several levels. The way back is not saved, and selecting a page in the window clears it. If there is no page to return to, the button opens the page set in "Switch Page", or the first of the next/previous pages if that page does not exist. If there is none either, the page stays the same and a warning is shown.
+
+### Page numbers in the button text
+
+`{page}` and `{pages}` in the text of a button are replaced by the page number and the number of pages, for example `{page}/{pages}`. On pages with a next or previous button, only those pages are counted. On all other pages, all pages are counted.
+
+### Commands
+
+`streamdeckc` has these additional commands:
 
 ```bash
-# Background color, as #rrggbb
+# Background color and font color, as #rrggbb
 streamdeckc --action SET_BACKGROUND_COLOR --page 0 --button 3 --color "#8b1a1a"
-
-# Font color, as #rrggbb
 streamdeckc --action SET_FONT_COLOR --page 0 --button 3 --color "#ffffff"
 
 # Font size, from 6 to 72
 streamdeckc --action SET_FONT_SIZE --page 0 --button 3 --size 18
+
+# Horizontal text alignment: left, center or right
+streamdeckc --action SET_HORIZONTAL_ALIGNMENT --page 0 --button 3 --alignment left
+
+# Page action of a button: goto, next, previous or back
+streamdeckc --action SET_SWITCH_PAGE_ACTION --page 0 --button 7 --page-action next
+
+# Switch the page like a button with this page action
+streamdeckc --action NEXT_PAGE
+streamdeckc --action PREVIOUS_PAGE
+streamdeckc --action BACK
+
+# Print the values of a button or of a whole page as JSON
+streamdeckc --action GET_BUTTON --page 0 --button 3
+streamdeckc --action GET_PAGE --page 0
 ```
 
-Pages and buttons are counted from 0. Without `--page`, the active page is used. The values are saved in the configuration.
+Pages and buttons are counted from 0. Only the value `switch_page` is counted from 1, like "Switch Page" in the window, and 0 means that it is not set. Without `--page`, the active page is used. Changes are saved in the configuration and apply to the current state of a button.
+
+`GET_PAGE` also returns the active page (`current_page`), the existing pages (`pages`) and the pages that next and previous switch between (`page_cycle`).
+
+`SET_BUTTONS` changes many buttons at once. It reads a JSON list from stdin:
+
+```bash
+streamdeckc --action SET_BUTTONS <<'EOF'
+[
+  {"page": 0, "button": 3, "text": "Mail", "background_color": "#8b1a1a", "font_size": 18},
+  {"page": 0, "button": 4, "text": "Music", "switch_page": 2}
+]
+EOF
+```
+
+Each entry needs `button`. Without `page`, the active page is used. Fields that are not listed in an entry stay as they are. These fields can be set:
+
+| Field | Value |
+|---|---|
+| `text`, `command` | text |
+| `icon` | path of an existing file |
+| `background_color`, `font_color` | `#rrggbb` |
+| `font_size` | 6 to 72, or 0 for the default |
+| `text_vertical_align` | `top`, `middle-top`, `middle`, `middle-bottom` or `bottom` |
+| `text_horizontal_align` | `left`, `center` or `right` |
+| `switch_page` | number of an existing page, counted from 1, or 0 for none |
+| `switch_page_action` | `next`, `previous` or `back`; empty for "Go to page" |
+
+An empty string resets a field, except for `font_size` and `switch_page`. All entries are checked first. If one of them is invalid, no button is changed.
+
+### Reply and exit code
+
+By default, `streamdeckc` only sends the command and does not report whether it worked. With `--reply`, it waits, prints the reply as JSON and exits with 1 if the command failed. `SET_BUTTONS`, `GET_BUTTON` and `GET_PAGE` always do this.
+
+```bash
+streamdeckc --action SET_TEXT --page 0 --button 3 --text "Mail" --reply
+```
+
+If a required option such as `--button` is missing, `streamdeckc` prints an error and sends nothing, but still exits with 0.
+
+### Socket
+
+Scripts can also send commands directly to the Unix socket `streamdeck_ui.sock` in the directory for temporary files (usually `/tmp`). A message is a 4-byte length (little endian) followed by that many bytes of JSON. Each connection takes one command. With `"reply": true`, the reply is sent in the same format: `"ok": true` and the result, or `"ok": false` and an `error`.
+
+```python
+import json, os, socket, tempfile
+
+command = {"command": "get_button", "page": 0, "button": 3, "reply": True}
+
+with socket.socket(socket.AF_UNIX) as sock:
+    sock.connect(os.path.join(tempfile.gettempdir(), "streamdeck_ui.sock"))
+    data = json.dumps(command).encode()
+    sock.sendall(len(data).to_bytes(4, "little") + data)
+    with sock.makefile("rb") as stream:
+        size = int.from_bytes(stream.read(4), "little")
+        print(json.loads(stream.read(size)))
+```
+
+Command names are lowercase here. For `set_buttons`, the list goes into the field `buttons`. The commands that already exist in the original, and those for colors and font size, also need the field `deck`, and `page` if they change a button. Both can be `null`.
+
+### Compatibility with the original
 
 The Python package, the commands (`streamdeck`, `streamdeckc`) and the configuration file have the same names as in the original, so install only one of the two. The version of this fork ends in `+fork.N`.
+
+The configuration file has the same format version as in the original. The only new field, `switch_page_action`, is written only if it is set. The original ignores it, uses `switch_page` instead and drops the field when it saves.
 
 The rest of this README comes from the original project and is adapted only where it would be wrong for this fork.
 
