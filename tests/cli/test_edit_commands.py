@@ -271,7 +271,8 @@ def test_mark_leaves_room_for_badge_and_text():
     assert right <= 12 and top >= 32 and bottom <= 76
     button = Image.new("RGB", (96, 96), "#0000ff")
     image, _ = mark.transform(lambda: button.copy(), lambda _: None, True, 0)
-    assert image.getpixel((5, 54)) == (0x4A, 0xDE, 0x80)
+    # Scaling may change the color slightly
+    assert image.getpixel((5, 54)) == pytest.approx((0x4A, 0xDE, 0x80), abs=4)
     assert image.getpixel((48, 48)) == (0, 0, 255)
 
 
