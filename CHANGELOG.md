@@ -3,6 +3,42 @@
 This file is no longer in use and is kept only for historical reasons.
 All changes (including pre-releases) are now visible in the github release page [here](https://github.com/streamdeck-linux-gui/streamdeck-linux-gui/releases)
 
+# Changes in this fork
+
+The releases of this fork are listed here. Everything below is the history of the original project.
+
+## 4.1.5+fork.2 - 20 December 2026
+
+### Features
+
+- Buttons can switch to the next or previous page, or back to the page they were opened from ("Page action").
+  Next and previous switch between the pages which have such a button.
+- `{page}` and `{pages}` in a button text show the page number and the number of pages.
+- New commands: `NEXT_PAGE`, `PREVIOUS_PAGE`, `BACK`, `SET_SWITCH_PAGE_ACTION`, `SET_HORIZONTAL_ALIGNMENT`,
+  `SET_BUTTONS`, `GET_BUTTON` and `GET_PAGE`.
+- `SET_BUTTONS` changes many buttons at once. It checks everything first, saves once and draws each button once.
+- The command socket replies on request, with `--reply` or `"reply": true`.
+
+### Fixes
+
+- Commands run in the main thread, so they no longer collide with key presses or use the window from another thread.
+- The command socket reads large messages completely and drops clients that stop sending.
+- Commands for missing pages, buttons or button states are rejected. Before, they created such a page.
+- `SET_PAGE` selects the right tab if a page was removed.
+- `SET_STATE` no longer changes the state of another button that is selected in the window.
+- A button which switches both page and state changes the state on its own page.
+- Setting a color, font or font size to its default again does not save and draw anymore.
+- The program no longer freezes if the Stream Deck is unplugged while a button is drawn.
+
+### Compatibility
+
+- The configuration file keeps its version. The new field `switch_page_action` is only written if it is set. The
+  original project ignores it, uses `switch_page` instead and drops the field when it saves.
+
+## 4.1.5+fork.1 - 20 December 2026
+
+- New commands: `SET_BACKGROUND_COLOR`, `SET_FONT_COLOR` and `SET_FONT_SIZE`.
+
 # Upgrade
 
 To upgrade to the latest version, run:
