@@ -2,7 +2,7 @@
 
 **English** · [Deutsch](README-de.md)
 
-A user interface for the Elgato Stream Deck on Linux, with extra functions for scripts and for switching pages.
+A user interface for the Elgato Stream Deck on Linux, with extra functions for scripts, for switching pages and for AI assistants.
 
 > [!IMPORTANT]
 > **This is a fork of [streamdeck-linux-gui](https://github.com/streamdeck-linux-gui/streamdeck-linux-gui).** It is not affiliated with the original project. Thanks to its authors and contributors, whose work this is built on.
@@ -32,6 +32,11 @@ Added in this fork:
 * Read the values of buttons and pages, and get a reply to each command
 * Buttons for the next page, the previous page and back
 * Page numbers in the button text
+* Move, copy and clear buttons, with undo
+* Save a picture of a page, even if it is not shown
+* Switch the display off with a button
+* Show short texts and colored bars on buttons, for example for counters and running programs
+* Let AI assistants work with the buttons, through an [MCP server](#mcp-server-for-ai-assistants)
 
 ## Installation
 
@@ -50,11 +55,13 @@ These steps install this fork. PyPI, the AUR and distribution packages contain t
 3. Install the program and start it:
 
    ```bash
-   pipx install "git+https://github.com/hnsstrk/streamdeck-linux-gui-fork@v4.1.5+fork.3"
+   pipx install "git+https://github.com/hnsstrk/streamdeck-linux-gui-fork@v4.1.5+fork.4"
    streamdeck
    ```
 
 `streamdeck -n` starts it without showing the window. To start it at login, create a [systemd service](docs/installation/systemd.md).
+
+The MCP server is optional and needs [one more package](#mcp-server-for-ai-assistants).
 
 This fork is used on Arch Linux with KDE Plasma. Other distributions are not tested.
 
@@ -259,7 +266,7 @@ with socket.socket(socket.AF_UNIX) as sock:
         print(json.loads(stream.read(size)))
 ```
 
-Command names are lowercase here. For `set_buttons`, the list goes into the field `buttons`, for `move_buttons` into `moves`, for `copy_buttons` into `copies`, for `clear_buttons` into `buttons` and for `set_badges` into `badges`. The options `undoable`, `toggle` and `force` are fields with `true`. `get_image` returns the PNG file in the field `image`, encoded with base64. `press_button` takes an optional `expected_command` and does nothing if the button has another command. The commands that already exist in the original, and those for colors and font size, also need the field `deck`, and `page` if they change a button. Both can be `null`.
+Command names are lowercase here. For `set_buttons`, the list goes into the field `buttons`, for `move_buttons` into `moves`, for `copy_buttons` into `copies`, for `clear_buttons` into `buttons`, for `set_badges` into `badges` and for `set_marks` into `marks`. The options `undoable`, `toggle` and `force` are fields with `true`. `get_image` returns the PNG file in the field `image`, encoded with base64. `press_button` takes an optional `expected_command` and does nothing if the button has another command. The commands that already exist in the original, and those for colors and font size, also need the field `deck`, and `page` if they change a button. Both can be `null`.
 
 ### Compatibility with the original
 

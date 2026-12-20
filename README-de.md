@@ -2,7 +2,7 @@
 
 [English](README.md) · **Deutsch**
 
-Eine Bedienoberfläche für das Elgato Stream Deck unter Linux, mit zusätzlichen Funktionen für Skripte und zum Blättern.
+Eine Bedienoberfläche für das Elgato Stream Deck unter Linux, mit zusätzlichen Funktionen für Skripte, zum Blättern und für KI-Assistenten.
 
 > [!IMPORTANT]
 > **Das ist ein Fork von [streamdeck-linux-gui](https://github.com/streamdeck-linux-gui/streamdeck-linux-gui).** Er gehört nicht zum Originalprojekt. Danke an alle, die daran gearbeitet haben. Dieser Fork baut auf ihrer Arbeit auf.
@@ -32,6 +32,11 @@ Neu in diesem Fork:
 * Werte von Tasten und Seiten auslesen und auf jeden Befehl eine Antwort bekommen
 * Tasten für die nächste Seite, die vorige Seite und zurück
 * Seitenzahlen im Text einer Taste
+* Tasten verschieben, kopieren und leeren, mit Rückgängig
+* Eine Seite als Bild speichern, auch wenn sie gerade nicht zu sehen ist
+* Das Display per Taste ausschalten
+* Kurze Texte und farbige Striche auf Tasten zeigen, zum Beispiel für Zähler und laufende Programme
+* KI-Assistenten mit den Tasten arbeiten lassen, über einen [MCP-Server](#mcp-server-für-ki-assistenten)
 
 ## Installation
 
@@ -50,11 +55,13 @@ Diese Schritte installieren den Fork. PyPI, das AUR und die Pakete der Distribut
 3. Installiere das Programm und starte es:
 
    ```bash
-   pipx install "git+https://github.com/hnsstrk/streamdeck-linux-gui-fork@v4.1.5+fork.3"
+   pipx install "git+https://github.com/hnsstrk/streamdeck-linux-gui-fork@v4.1.5+fork.4"
    streamdeck
    ```
 
 `streamdeck -n` startet es ohne Fenster. Für den Start bei der Anmeldung richtest du einen [systemd-Dienst](docs/installation/systemd.md) ein (Anleitung auf Englisch).
+
+Der MCP-Server ist optional und braucht [ein weiteres Paket](#mcp-server-für-ki-assistenten).
 
 Dieser Fork läuft unter Arch Linux mit KDE Plasma. Andere Distributionen sind nicht getestet.
 
@@ -259,7 +266,7 @@ with socket.socket(socket.AF_UNIX) as sock:
         print(json.loads(stream.read(size)))
 ```
 
-Befehlsnamen schreibt man hier klein. Bei `set_buttons` steht die Liste im Feld `buttons`, bei `move_buttons` in `moves`, bei `copy_buttons` in `copies`, bei `clear_buttons` in `buttons` und bei `set_badges` in `badges`. Die Optionen `undoable`, `toggle` und `force` sind Felder mit dem Wert `true`. `get_image` liefert die PNG-Datei im Feld `image`, kodiert als Base64. `press_button` nimmt zusätzlich `expected_command` an und tut nichts, wenn die Taste ein anderes Kommando hat. Die Befehle, die es schon im Original gibt, und die für Farben und Schriftgröße brauchen außerdem das Feld `deck`, und `page`, wenn sie eine Taste ändern. Beide dürfen `null` sein.
+Befehlsnamen schreibt man hier klein. Bei `set_buttons` steht die Liste im Feld `buttons`, bei `move_buttons` in `moves`, bei `copy_buttons` in `copies`, bei `clear_buttons` in `buttons`, bei `set_badges` in `badges` und bei `set_marks` in `marks`. Die Optionen `undoable`, `toggle` und `force` sind Felder mit dem Wert `true`. `get_image` liefert die PNG-Datei im Feld `image`, kodiert als Base64. `press_button` nimmt zusätzlich `expected_command` an und tut nichts, wenn die Taste ein anderes Kommando hat. Die Befehle, die es schon im Original gibt, und die für Farben und Schriftgröße brauchen außerdem das Feld `deck`, und `page`, wenn sie eine Taste ändern. Beide dürfen `null` sein.
 
 ### Verträglichkeit mit dem Original
 
