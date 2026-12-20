@@ -6,6 +6,7 @@ import io
 import os
 import sys
 import threading
+from copy import deepcopy
 
 import pytest
 
@@ -74,7 +75,12 @@ async def _names(client):
     return {tool.name: tool for tool in (await client.list_tools()).tools}
 
 
-SAFE_TOOLS = {"get_page", "find_buttons", "render_page", "set_appearance", "move_buttons", "show_page"}
+SAFE_TOOLS = {
+    *("get_page", "get_button", "find_buttons", "render_page", "show_page"),
+    *("set_appearance", "move_buttons", "copy_buttons", "clear_buttons", "undo"),
+    *("add_page", "remove_page", "add_button_state", "remove_button_state", "show_button_state"),
+    *("set_brightness", "sleep", "set_badges"),
+}
 
 
 def test_tools_that_run_programs_need_an_option(deck, qtbot):
@@ -135,3 +141,41 @@ def test_action_and_press_need_the_expected_command(deck, qtbot, mocker):
     _session(qtbot, path, steps, "--allow-actions", "--allow-press")
 
     popen.assert_called_once_with(["true"])
+
+
+def test_every_other_tool_reaches_the_program(deck, qtbot):
+    api, path = deck
+    place = {"page": 0, "button": 0}
+    calls = [
+        ("add_button_state", place, {"state": 3, "states": [0, 1, 2, 3]}),
+        ("show_button_state", {**place, "state": 1}, {}),
+        ("get_button", place, None),
+        ("remove_button_state", {**place, "state": 3}, {"state": 3, "states": [0, 1, 2]}),
+        (
+            "copy_buttons",
+            {"copies": [{"from": place, "to": {"page": 1, "button": 0}}], "overwrite": True},
+            {"copied": 1},
+        ),
+        ("clear_buttons", {"buttons": [place]}, {"cleared": 1}),
+        ("add_page", {}, {"page": 2}),
+        ("remove_page", {"page": 2}, {"removed": 2, "current_page": 0}),
+        ("set_badges", {"badges": [{**place, "text": "3"}]}, {"badges": 1}),
+        ("set_brightness", {"brightness": 30}, {"brightness": 30}),
+        ("show_page", {"page": 1}, {"page": 1}),
+        ("sleep", {}, {}),
+        ("sleep", {"wake": True}, {}),
+        ("set_action", {**place, "expected_command": "", "keys": "ctrl+t", "brightness_change": 10}, {"changed": 1}),
+    ]
+
+    async def steps(client):
+        for name, arguments, expected in calls:
+            result = await client.call_tool(name, arguments)
+            assert not result.is_error, (name, result.content)
+            assert expected is None or result.structured_content == expected, name
+        for _ in range(8):
+            assert not (await client.call_tool("undo", {})).is_error
+        assert (await client.call_tool("undo", {})).is_error
+
+    before = deepcopy(api.state[SERIAL].buttons)
+    _session(qtbot, path, steps, "--allow-actions")
+    assert api.state[SERIAL].buttons == before

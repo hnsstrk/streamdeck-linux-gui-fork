@@ -123,7 +123,10 @@ Each entry needs `button`. Without `page`, the active page is used. Fields that 
 
 | Field | Value |
 |---|---|
-| `text`, `command` | text |
+| `text`, `command`, `write` | text |
+| `keys` | keys to press, like `ctrl+alt+t` |
+| `brightness_change` | -100 to 100, or 0 for none |
+| `switch_state` | number of an existing button state, counted from 1, or 0 for none |
 | `icon` | path of an existing file |
 | `background_color`, `font_color` | `#rrggbb` |
 | `font_size` | 6 to 72, or 0 for the default |
@@ -132,7 +135,7 @@ Each entry needs `button`. Without `page`, the active page is used. Fields that 
 | `switch_page` | number of an existing page, counted from 1, or 0 for none |
 | `switch_page_action` | `next`, `previous` or `back`; empty for "Go to page" |
 
-An empty string resets a field, except for `font_size` and `switch_page`. All entries are checked first. If one of them is invalid, no button is changed.
+An optional `state` selects the button state to change, counted from 0. An empty string resets a text field. All entries are checked first. If one of them is invalid, no button is changed.
 
 ### Moving, drawing and pressing buttons
 
@@ -154,6 +157,50 @@ streamdeckc --action PRESS_BUTTON --page 0 --button 3
 
 The moves run one after the other. A target has to be empty, unless `swap` is set: then both buttons change places. If one move is invalid, no button is moved. Buttons that open a page still open the same page number afterwards.
 
+### Copying, clearing and undo
+
+```bash
+# Copy complete buttons. Without overwrite, the target has to be empty
+streamdeckc --action COPY_BUTTONS <<'EOF'
+[{"from": {"page": 0, "button": 3}, "to": {"page": 2, "button": 5}, "overwrite": true}]
+EOF
+
+# Empty buttons. --undoable remembers the change
+streamdeckc --action CLEAR_BUTTONS --undoable <<'EOF'
+[{"page": 2, "button": 5}]
+EOF
+
+# Take back the last change that was sent with --undoable
+streamdeckc --action UNDO
+
+# Add a page, or remove an empty one. --force also removes a page with buttons
+streamdeckc --action ADD_PAGE
+streamdeckc --action REMOVE_PAGE --page 3
+
+# Add or remove a button state
+streamdeckc --action ADD_BUTTON_STATE --page 0 --button 3
+streamdeckc --action REMOVE_BUTTON_STATE --page 0 --button 3 --state 1
+```
+
+`--undoable` works with all commands in this section, and with `SET_BUTTONS`, `MOVE_BUTTONS` and `SET_STATE`. The program remembers up to 20 changes until it ends. `UNDO` does nothing if one of the buttons was changed by something else since then, unless you add `--force`.
+
+### Sleep and badges
+
+```bash
+# Switch the display off and on again. The next key press also switches it on, and does nothing else
+streamdeckc --action SLEEP
+streamdeckc --action WAKE
+
+# Show short texts in the corner of buttons, for example counters. --toggle removes them if there are any
+streamdeckc --action SET_BADGES --toggle <<'EOF'
+[{"page": 0, "button": 3, "text": "12"}, {"page": 0, "button": 4, "text": "7"}]
+EOF
+```
+
+Put `streamdeckc --action SLEEP` into the command of a button to get a sleep button. For brighter and darker buttons, use "Change Brightness" of the original.
+
+Each `SET_BADGES` replaces all badges, and an empty list removes them. A badge has 1 to 6 characters. Badges are drawn over the button, do not change it and are gone after a restart.
+
 ### MCP server for AI assistants
 
 With the optional program `streamdeck-linux-gui-mcp`, AI assistants that support the [Model Context Protocol](https://modelcontextprotocol.io) can work with the buttons of the running program. It needs Python 3.11 or newer and the package `mcp`. An example with pipx and Claude Code:
@@ -165,19 +212,23 @@ claude mcp add streamdeck -- "$(pipx environment --value PIPX_LOCAL_VENVS)/strea
 
 | Tool | What it does |
 |---|---|
-| `get_page`, `find_buttons` | read the buttons of a page, or search all pages |
+| `get_page`, `get_button`, `find_buttons` | read a page or all states of a button, or search all pages |
 | `render_page` | returns a picture of a page or a button |
 | `set_appearance` | changes text, icon, colors, font size and alignment |
-| `move_buttons` | moves buttons, also to other pages |
+| `move_buttons`, `copy_buttons`, `clear_buttons` | move, copy and empty buttons, also on other pages |
+| `undo` | takes back the last changes made through the server |
+| `add_page`, `remove_page` | add and remove pages |
+| `add_button_state`, `remove_button_state`, `show_button_state` | work with buttons that have several states |
+| `set_brightness`, `sleep`, `set_badges` | brightness, display off, badges |
 | `show_page` | shows a page on the Stream Deck |
-| `set_action` | changes what a button does, only with `--allow-actions` |
+| `set_action` | changes what a button does (command, keys, text, page, state, brightness), only with `--allow-actions` |
 | `press_button` | presses a button, only with `--allow-press` |
 
 The last two can start any program, so they are off by default. Both need the current command of the button and do nothing if it is a different one. They also ask the client to confirm each call with you, but whether that happens is up to the client. The assistant sees the texts and commands of your buttons, so don't keep passwords in them.
 
 ### Reply and exit code
 
-By default, `streamdeckc` only sends the command and does not report whether it worked. With `--reply`, it waits, prints the reply as JSON and exits with 1 if the command failed. `SET_BUTTONS`, `GET_BUTTON`, `GET_PAGE`, `MOVE_BUTTONS`, `GET_IMAGE` and `PRESS_BUTTON` always do this.
+By default, `streamdeckc` only sends the command and does not report whether it worked. With `--reply`, it waits, prints the reply as JSON and exits with 1 if the command failed. Commands that return something or work on several buttons always do this.
 
 ```bash
 streamdeckc --action SET_TEXT --page 0 --button 3 --text "Mail" --reply
@@ -203,7 +254,7 @@ with socket.socket(socket.AF_UNIX) as sock:
         print(json.loads(stream.read(size)))
 ```
 
-Command names are lowercase here. For `set_buttons`, the list goes into the field `buttons`, for `move_buttons` into `moves`. `get_image` returns the PNG file in the field `image`, encoded with base64. `press_button` takes an optional `expected_command` and does nothing if the button has another command. The commands that already exist in the original, and those for colors and font size, also need the field `deck`, and `page` if they change a button. Both can be `null`.
+Command names are lowercase here. For `set_buttons`, the list goes into the field `buttons`, for `move_buttons` into `moves`, for `copy_buttons` into `copies`, for `clear_buttons` into `buttons` and for `set_badges` into `badges`. The options `undoable`, `toggle` and `force` are fields with `true`. `get_image` returns the PNG file in the field `image`, encoded with base64. `press_button` takes an optional `expected_command` and does nothing if the button has another command. The commands that already exist in the original, and those for colors and font size, also need the field `deck`, and `page` if they change a button. Both can be `null`.
 
 ### Compatibility with the original
 

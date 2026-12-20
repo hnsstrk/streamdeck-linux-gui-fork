@@ -22,3 +22,25 @@ def test_dim_to_zero(brightness: int, dim_percent: int, dimmed: int):
     assert dimmer.dimmed
     assert call_count == 2
     assert last_value == dimmed
+
+
+def test_sleep_switches_off_and_the_next_reset_only_wakes_up():
+    levels = []
+    # Dimmed to 50 %, so a press on a dimmed deck counts. After sleep it must not.
+    dimmer = Dimmer(0, 80, 50, levels.append)
+    dimmer.reset()
+
+    dimmer.sleep()
+    assert levels[-1] == 0
+    assert dimmer.reset() is True
+    assert levels[-1] == 80
+    assert dimmer.reset() is False
+
+
+def test_sleep_stops_the_timer():
+    levels = []
+    dimmer = Dimmer(1, 80, 50, levels.append)
+    dimmer.reset()
+    dimmer.sleep()
+    sleep(1.3)
+    assert levels[-1] == 0

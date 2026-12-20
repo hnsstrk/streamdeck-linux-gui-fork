@@ -123,7 +123,10 @@ Jeder Eintrag braucht `button`. Ohne `page` gilt die aktive Seite. Felder, die i
 
 | Feld | Wert |
 |---|---|
-| `text`, `command` | Text |
+| `text`, `command`, `write` | Text |
+| `keys` | zu drückende Tasten, zum Beispiel `ctrl+alt+t` |
+| `brightness_change` | -100 bis 100, oder 0 für keine Änderung |
+| `switch_state` | Nummer eines vorhandenen Zustands, ab 1 gezählt, oder 0 für keinen |
 | `icon` | Pfad einer vorhandenen Datei |
 | `background_color`, `font_color` | `#rrggbb` |
 | `font_size` | 6 bis 72, oder 0 für den Standard |
@@ -132,7 +135,7 @@ Jeder Eintrag braucht `button`. Ohne `page` gilt die aktive Seite. Felder, die i
 | `switch_page` | Nummer einer vorhandenen Seite, ab 1 gezählt, oder 0 für keine |
 | `switch_page_action` | `next`, `previous` oder `back`; leer für „Go to page“ |
 
-Ein leerer Text setzt ein Feld zurück, außer bei `font_size` und `switch_page`. Zuerst werden alle Einträge geprüft. Ist einer davon ungültig, ändert sich keine Taste.
+Das optionale Feld `state` wählt den Zustand der Taste, ab 0 gezählt. Ein leerer Text setzt ein Textfeld zurück. Zuerst werden alle Einträge geprüft. Ist einer davon ungültig, ändert sich keine Taste.
 
 ### Tasten verschieben, abbilden und drücken
 
@@ -154,6 +157,50 @@ streamdeckc --action PRESS_BUTTON --page 0 --button 3
 
 Die Tasten werden der Reihe nach verschoben. Das Ziel muss leer sein, außer mit `swap`: Dann tauschen beide Tasten den Platz. Ist ein Eintrag ungültig, wird keine Taste verschoben. Tasten, die eine Seite öffnen, öffnen danach weiter dieselbe Seitennummer.
 
+### Kopieren, leeren und rückgängig machen
+
+```bash
+# Ganze Tasten kopieren. Ohne overwrite muss das Ziel leer sein
+streamdeckc --action COPY_BUTTONS <<'EOF'
+[{"from": {"page": 0, "button": 3}, "to": {"page": 2, "button": 5}, "overwrite": true}]
+EOF
+
+# Tasten leeren. --undoable merkt sich die Änderung
+streamdeckc --action CLEAR_BUTTONS --undoable <<'EOF'
+[{"page": 2, "button": 5}]
+EOF
+
+# Die letzte Änderung zurücknehmen, die mit --undoable geschickt wurde
+streamdeckc --action UNDO
+
+# Eine Seite anlegen oder eine leere löschen. --force löscht auch eine Seite mit Tasten
+streamdeckc --action ADD_PAGE
+streamdeckc --action REMOVE_PAGE --page 3
+
+# Einer Taste einen Zustand hinzufügen oder wegnehmen
+streamdeckc --action ADD_BUTTON_STATE --page 0 --button 3
+streamdeckc --action REMOVE_BUTTON_STATE --page 0 --button 3 --state 1
+```
+
+`--undoable` funktioniert mit allen Befehlen in diesem Abschnitt und mit `SET_BUTTONS`, `MOVE_BUTTONS` und `SET_STATE`. Das Programm merkt sich bis zu 20 Änderungen, bis es beendet wird. `UNDO` tut nichts, wenn eine der Tasten seitdem anderweitig geändert wurde, außer mit `--force`.
+
+### Schlafen und Badges
+
+```bash
+# Das Display aus- und wieder einschalten. Auch der nächste Tastendruck schaltet es ein und tut sonst nichts
+streamdeckc --action SLEEP
+streamdeckc --action WAKE
+
+# Kurze Texte in der Ecke von Tasten zeigen, zum Beispiel Zähler. --toggle entfernt sie, wenn es welche gibt
+streamdeckc --action SET_BADGES --toggle <<'EOF'
+[{"page": 0, "button": 3, "text": "12"}, {"page": 0, "button": 4, "text": "7"}]
+EOF
+```
+
+Mit `streamdeckc --action SLEEP` als Kommando wird eine Taste zur Schlaftaste. Für heller und dunkler gibt es im Original schon „Change Brightness“.
+
+Jedes `SET_BADGES` ersetzt alle Badges, eine leere Liste entfernt sie. Ein Badge hat 1 bis 6 Zeichen. Badges werden über die Taste gezeichnet, ändern sie nicht und sind nach einem Neustart weg.
+
 ### MCP-Server für KI-Assistenten
 
 Mit dem optionalen Programm `streamdeck-linux-gui-mcp` können KI-Assistenten, die das [Model Context Protocol](https://modelcontextprotocol.io) beherrschen, mit den Tasten des laufenden Programms arbeiten. Es braucht Python 3.11 oder neuer und das Paket `mcp`. Ein Beispiel mit pipx und Claude Code:
@@ -165,19 +212,23 @@ claude mcp add streamdeck -- "$(pipx environment --value PIPX_LOCAL_VENVS)/strea
 
 | Werkzeug | Was es tut |
 |---|---|
-| `get_page`, `find_buttons` | Tasten einer Seite lesen oder alle Seiten durchsuchen |
+| `get_page`, `get_button`, `find_buttons` | eine Seite oder alle Zustände einer Taste lesen oder alle Seiten durchsuchen |
 | `render_page` | liefert ein Bild einer Seite oder einer Taste |
 | `set_appearance` | ändert Text, Icon, Farben, Schriftgröße und Ausrichtung |
-| `move_buttons` | verschiebt Tasten, auch auf andere Seiten |
+| `move_buttons`, `copy_buttons`, `clear_buttons` | verschieben, kopieren und leeren Tasten, auch auf anderen Seiten |
+| `undo` | nimmt die letzten Änderungen zurück, die über den Server kamen |
+| `add_page`, `remove_page` | legen Seiten an und löschen sie |
+| `add_button_state`, `remove_button_state`, `show_button_state` | für Tasten mit mehreren Zuständen |
+| `set_brightness`, `sleep`, `set_badges` | Helligkeit, Display aus, Badges |
 | `show_page` | zeigt eine Seite auf dem Stream Deck an |
-| `set_action` | ändert, was eine Taste tut, nur mit `--allow-actions` |
+| `set_action` | ändert, was eine Taste tut (Kommando, Tastenkürzel, Text, Seite, Zustand, Helligkeit), nur mit `--allow-actions` |
 | `press_button` | drückt eine Taste, nur mit `--allow-press` |
 
 Die letzten beiden können jedes Programm starten und sind deshalb ohne diese Optionen aus. Beide brauchen das aktuelle Kommando der Taste und tun nichts, wenn es ein anderes ist. Außerdem bitten sie den Client, jeden Aufruf bestätigen zu lassen; ob das geschieht, entscheidet der Client. Der Assistent sieht Texte und Kommandos deiner Tasten, Passwörter gehören also nicht hinein.
 
 ### Antwort und Exit-Code
 
-Normalerweise schickt `streamdeckc` den Befehl nur ab und meldet nicht, ob er geklappt hat. Mit `--reply` wartet es, gibt die Antwort als JSON aus und endet mit 1, wenn der Befehl gescheitert ist. `SET_BUTTONS`, `GET_BUTTON`, `GET_PAGE`, `MOVE_BUTTONS`, `GET_IMAGE` und `PRESS_BUTTON` machen das immer.
+Normalerweise schickt `streamdeckc` den Befehl nur ab und meldet nicht, ob er geklappt hat. Mit `--reply` wartet es, gibt die Antwort als JSON aus und endet mit 1, wenn der Befehl gescheitert ist. Befehle, die etwas zurückgeben oder mehrere Tasten ändern, machen das immer.
 
 ```bash
 streamdeckc --action SET_TEXT --page 0 --button 3 --text "Mail" --reply
@@ -203,7 +254,7 @@ with socket.socket(socket.AF_UNIX) as sock:
         print(json.loads(stream.read(size)))
 ```
 
-Befehlsnamen schreibt man hier klein. Bei `set_buttons` steht die Liste im Feld `buttons`, bei `move_buttons` in `moves`. `get_image` liefert die PNG-Datei im Feld `image`, kodiert als Base64. `press_button` nimmt zusätzlich `expected_command` an und tut nichts, wenn die Taste ein anderes Kommando hat. Die Befehle, die es schon im Original gibt, und die für Farben und Schriftgröße brauchen außerdem das Feld `deck`, und `page`, wenn sie eine Taste ändern. Beide dürfen `null` sein.
+Befehlsnamen schreibt man hier klein. Bei `set_buttons` steht die Liste im Feld `buttons`, bei `move_buttons` in `moves`, bei `copy_buttons` in `copies`, bei `clear_buttons` in `buttons` und bei `set_badges` in `badges`. Die Optionen `undoable`, `toggle` und `force` sind Felder mit dem Wert `true`. `get_image` liefert die PNG-Datei im Feld `image`, kodiert als Base64. `press_button` nimmt zusätzlich `expected_command` an und tut nichts, wenn die Taste ein anderes Kommando hat. Die Befehle, die es schon im Original gibt, und die für Farben und Schriftgröße brauchen außerdem das Feld `deck`, und `page`, wenn sie eine Taste ändern. Beide dürfen `null` sein.
 
 ### Verträglichkeit mit dem Original
 

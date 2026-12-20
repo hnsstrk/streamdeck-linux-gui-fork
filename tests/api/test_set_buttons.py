@@ -9,7 +9,7 @@ def _rendered(api):
 
 def test_many_buttons_are_saved_once_and_drawn_once_each(api_server):
     changes = {
-        (page, button): {"text": "new", "background_color": "#cc0000", "font_size": 20, "command": "true"}
+        (page, button, None): {"text": "new", "background_color": "#cc0000", "font_size": 20, "command": "true"}
         for page in (0, 1)
         for button in range(3)
     }
@@ -17,14 +17,14 @@ def test_many_buttons_are_saved_once_and_drawn_once_each(api_server):
     assert api_server.set_buttons(SERIAL, changes) == 6
 
     api_server._save_state.assert_called_once()
-    assert sorted(_rendered(api_server)) == sorted(changes)
+    assert sorted(_rendered(api_server)) == sorted(place[:2] for place in changes)
     api_server.display_handlers[SERIAL].synchronize.assert_called_once()
     assert api_server.get_button_text(SERIAL, 1, 2) == "new"
     assert api_server.get_button_command(SERIAL, 0, 0) == "true"
 
 
 def test_only_changed_buttons_are_drawn(api_server):
-    changes = {(0, 0): {"text": "State 0"}, (0, 1): {"text": "new"}, (0, 2): {"command": "true"}}
+    changes = {(0, 0, None): {"text": "State 0"}, (0, 1, None): {"text": "new"}, (0, 2, None): {"command": "true"}}
 
     assert api_server.set_buttons(SERIAL, changes) == 2
 
@@ -32,7 +32,9 @@ def test_only_changed_buttons_are_drawn(api_server):
 
 
 def test_nothing_is_saved_or_drawn_without_a_change(api_server):
-    changes = {(0, 0): {"text": "State 0", "background_color": "#000000", "font_color": "#ffffff", "font_size": 14}}
+    changes = {
+        (0, 0, None): {"text": "State 0", "background_color": "#000000", "font_color": "#ffffff", "font_size": 14}
+    }
 
     assert api_server.set_buttons(SERIAL, changes) == 0
 
@@ -42,7 +44,7 @@ def test_nothing_is_saved_or_drawn_without_a_change(api_server):
 
 
 def test_hidden_page_does_not_wait_for_the_display(api_server):
-    api_server.set_buttons(SERIAL, {(1, 0): {"text": "new"}})
+    api_server.set_buttons(SERIAL, {(1, 0, None): {"text": "new"}})
 
     assert _rendered(api_server) == [(1, 0)]
     api_server.display_handlers[SERIAL].synchronize.assert_not_called()
@@ -51,9 +53,9 @@ def test_hidden_page_does_not_wait_for_the_display(api_server):
 def test_button_with_placeholder_is_drawn_once_when_the_cycle_changes(api_server):
     api_server.state[SERIAL].buttons[1][1].states[0].text = "{page}/{pages}"
     changes = {
-        (0, 0): {"switch_page_action": "next"},
-        (1, 0): {"switch_page_action": "next"},
-        (0, 1): {"text": "{page}/{pages}", "icon": ""},
+        (0, 0, None): {"switch_page_action": "next"},
+        (1, 0, None): {"switch_page_action": "next"},
+        (0, 1, None): {"text": "{page}/{pages}", "icon": ""},
     }
 
     api_server.set_buttons(SERIAL, changes)
@@ -66,7 +68,7 @@ def test_values_are_restored_if_saving_fails(api_server):
     api_server._save_state.side_effect = ValueError("disk full")
 
     with pytest.raises(ValueError, match="disk full"):
-        api_server.set_buttons(SERIAL, {(0, 0): {"text": "new"}, (0, 1): {"font_size": 20}})
+        api_server.set_buttons(SERIAL, {(0, 0, None): {"text": "new"}, (0, 1, None): {"font_size": 20}})
 
     assert api_server.get_button_text(SERIAL, 0, 0) == "State 0"
     assert api_server.get_button_font_size(SERIAL, 0, 1) == 0

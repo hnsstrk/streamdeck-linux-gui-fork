@@ -25,6 +25,8 @@ class Dimmer:
         self.__stopped = False
         self.dimmed = True
         "True if the Stream Deck is dimmed, False otherwise"
+        self.asleep = False
+        "True if the display was switched off by sleep"
         self.__timer: Optional[threading.Timer] = None
 
     def dimmed_brightness(self) -> int:
@@ -65,14 +67,24 @@ class Dimmer:
             self.__timer.start()
 
         if self.dimmed:
+            was_asleep, self.asleep = self.asleep, False
             self.brightness_callback(self.brightness)
             self.dimmed = False
-            if self.dimmed_brightness() < 20:
+            if was_asleep or self.dimmed_brightness() < 20:
                 # The screen was "too dark" so reset and let caller know
                 return True
 
         return False
         # Returning false means "I didn't have to reset it"
+
+    def sleep(self) -> None:
+        """Switches the display off until the next reset. Also works without a timeout."""
+        if self.__timer:
+            self.__timer.cancel()
+            self.__timer = None
+        self.brightness_callback(0)
+        self.dimmed = True
+        self.asleep = True
 
     def dim(self, toggle: bool = False):
         """Manually initiate a dim event.

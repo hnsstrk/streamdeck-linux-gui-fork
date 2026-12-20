@@ -27,7 +27,27 @@ from streamdeck_ui.cli.commands import (
 )
 from streamdeck_ui.model import PAGE_ACTIONS
 
-ALWAYS_REPLY = ("set_buttons", "get_button", "get_page", "move_buttons", "get_image", "press_button")
+LIST_COMMANDS = {
+    "set_buttons": "buttons",
+    "move_buttons": "moves",
+    "copy_buttons": "copies",
+    "clear_buttons": "buttons",
+    "set_badges": "badges",
+}
+"Commands which read a JSON list from stdin, and the field for it"
+
+ALWAYS_REPLY = {
+    *LIST_COMMANDS,
+    "get_button",
+    "get_page",
+    "get_image",
+    "press_button",
+    "undo",
+    "add_page",
+    "remove_page",
+    "add_button_state",
+    "remove_button_state",
+}
 
 
 class CommandRequest:
@@ -179,7 +199,8 @@ def execute():
         + "SET_PAGE, SET_BRIGHTNESS, SET_TEXT, SET_ALIGNMENT, SET_CMD, SET_KEYS, SET_WRITE, SET_ICON, CLEAR_ICON, SET_STATE, "
         + "SET_BACKGROUND_COLOR, SET_FONT_COLOR, SET_FONT_SIZE, NEXT_PAGE, PREVIOUS_PAGE, BACK, SET_SWITCH_PAGE_ACTION, "
         + "SET_HORIZONTAL_ALIGNMENT, SET_BUTTONS (reads a JSON list from stdin), GET_BUTTON, GET_PAGE, "
-        + "MOVE_BUTTONS (reads a JSON list from stdin), GET_IMAGE, PRESS_BUTTON",
+        + "MOVE_BUTTONS, COPY_BUTTONS, CLEAR_BUTTONS, SET_BADGES (each reads a JSON list from stdin), GET_IMAGE, "
+        + "PRESS_BUTTON, UNDO, SLEEP, WAKE, ADD_PAGE, REMOVE_PAGE, ADD_BUTTON_STATE, REMOVE_BUTTON_STATE",
         metavar="NAME",
     )
 
@@ -268,7 +289,7 @@ def execute():
         dest="reply",
         default=False,
         help="wait for the command, print the reply as JSON and exit with 1 if the command failed. "
-        + "always on with SET_BUTTONS, GET_BUTTON, GET_PAGE, MOVE_BUTTONS, GET_IMAGE and PRESS_BUTTON",
+        + "always on with commands that return something or change several buttons",
     )
 
     parser.add_option(
@@ -277,6 +298,28 @@ def execute():
         dest="output_path",
         help="PNG file to write. used with GET_IMAGE",
         metavar="PATH",
+    )
+
+    parser.add_option(
+        "--undoable",
+        action="store_true",
+        dest="undoable",
+        default=False,
+        help="remember the change, so that UNDO can take it back. for commands which change buttons or pages",
+    )
+    parser.add_option(
+        "--force",
+        action="store_true",
+        dest="force",
+        default=False,
+        help="remove a page which is not empty, or undo a change even if the buttons were changed since then",
+    )
+    parser.add_option(
+        "--toggle",
+        action="store_true",
+        dest="toggle",
+        default=False,
+        help="remove the badges if there are any. used with SET_BADGES",
     )
 
     options, args = parser.parse_args(sys.argv)
@@ -466,14 +509,15 @@ def execute():
                 "button": options.button_index,
                 "alignment": options.button_text_alignment,
             }
-        elif action_name in ("set_buttons", "move_buttons"):
+        elif action_name in LIST_COMMANDS:
             try:
                 buttons = json.load(sys.stdin)
             except ValueError as json_error:
                 print(f"error: invalid JSON on stdin: {json_error}", file=sys.stderr)
                 sys.exit(1)
-            field = "buttons" if action_name == "set_buttons" else "moves"
-            data = {"command": action_name, "deck": options.deck_index, field: buttons}
+            data = {"command": action_name, "deck": options.deck_index, LIST_COMMANDS[action_name]: buttons}
+            if action_name == "set_badges":
+                data["toggle"] = options.toggle
         elif action_name in ("get_button", "press_button"):
             if options.button_index is None:
                 print("error: --button not set...")
@@ -486,6 +530,35 @@ def execute():
             }
         elif action_name == "get_page":
             data = {"command": "get_page", "deck": options.deck_index, "page": options.page_index}
+        elif action_name in ("sleep", "wake", "add_page"):
+            data = {"command": action_name, "deck": options.deck_index}
+        elif action_name == "undo":
+            data = {"command": "undo", "deck": options.deck_index, "force": options.force}
+        elif action_name == "remove_page":
+            if options.page_index is None:
+                print("error: --page not set...")
+                return
+            data = {
+                "command": "remove_page",
+                "deck": options.deck_index,
+                "page": options.page_index,
+                "force": options.force,
+            }
+        elif action_name in ("add_button_state", "remove_button_state"):
+            if options.button_index is None:
+                print("error: --button not set...")
+                return
+            data = {
+                "command": action_name,
+                "deck": options.deck_index,
+                "page": options.page_index,
+                "button": options.button_index,
+            }
+            if action_name == "remove_button_state":
+                if options.state_index is None:
+                    print("error: --state not set...")
+                    return
+                data["state"] = options.state_index
         elif action_name == "get_image":
             if options.output_path is None:
                 print("error: --output not set...")
@@ -499,6 +572,9 @@ def execute():
 
     if data is None:
         return
+
+    if options.undoable:
+        data["undoable"] = True
 
     wait_for_reply = options.reply or data["command"] in ALWAYS_REPLY
     if wait_for_reply:

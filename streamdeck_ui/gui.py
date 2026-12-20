@@ -488,6 +488,17 @@ def reload_buttons() -> None:
     build_button_state_pages()
 
 
+def reload_pages() -> None:
+    """Updates the window after pages were added or removed by a command"""
+    global selected_button
+
+    if selected_button:
+        selected_button.setChecked(False)
+        selected_button = None
+    build_device(main_window.ui)
+    build_button_state_pages()
+
+
 def redraw_button(button_index: int) -> None:
     deck_id = _deck()
     page_id = _page()
@@ -1275,6 +1286,8 @@ def create_main_window(api: StreamDeckServer, app: QApplication) -> MainWindow:
     # allow call redraw_button from ui instance
     ui.redraw_button = redraw_button  # type: ignore [attr-defined]
     ui.reload_buttons = reload_buttons  # type: ignore [attr-defined]
+    ui.reload_pages = reload_pages  # type: ignore [attr-defined]
+    ui.redraw_buttons = redraw_buttons  # type: ignore [attr-defined]
     ui.press_button = partial(press_button, ui)  # type: ignore [attr-defined]
 
     api.streamdeck_keys.key_pressed.connect(partial(handle_keypress, ui))

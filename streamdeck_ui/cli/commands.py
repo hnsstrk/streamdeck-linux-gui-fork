@@ -3,14 +3,16 @@ import io
 import os
 import re
 import typing as tp
+from copy import deepcopy
 
-from streamdeck_ui.api import StreamDeckServer
+from streamdeck_ui.api import StreamDeckServer, empty_button, is_empty
 from streamdeck_ui.model import (
     PAGE_ACTION_BACK,
     PAGE_ACTION_NEXT,
     PAGE_ACTION_PREVIOUS,
     PAGE_ACTIONS,
 )
+from streamdeck_ui.modules.keyboard import parse_keys_as_keycodes
 from streamdeck_ui.ui_main import Ui_MainWindow
 
 MIN_FONT_SIZE = 6
@@ -31,6 +33,19 @@ def is_existing_file(path: tp.Any) -> bool:
     return isinstance(path, str) and os.path.isfile(os.path.expanduser(path))
 
 
+def is_valid_keys(keys: tp.Any) -> bool:
+    if not isinstance(keys, str):
+        return False
+    try:
+        parse_keys_as_keycodes(keys)
+    except Exception:
+        return False
+    return True
+
+
+MAX_BADGE_LENGTH = 6
+
+
 # The fields of set_buttons, how to check them and the description of valid values. They have the same names as in
 # the configuration file. The value for "not set" is valid too, so values of get_button can be written back.
 BUTTON_FIELDS: tp.Dict[str, tp.Tuple[tp.Callable[[tp.Any], bool], str]] = {
@@ -48,6 +63,13 @@ BUTTON_FIELDS: tp.Dict[str, tp.Tuple[tp.Callable[[tp.Any], bool], str]] = {
     ),
     "text_horizontal_align": (lambda value: value in HORIZONTAL_ALIGNMENTS, "empty, left, center or right"),
     "command": (lambda value: isinstance(value, str), "a string"),
+    "keys": (is_valid_keys, "valid key names like ctrl+alt+t, or empty"),
+    "write": (lambda value: isinstance(value, str), "a string"),
+    "brightness_change": (
+        lambda value: type(value) is int and -100 <= value <= 100,
+        "an integer from -100 to 100",
+    ),
+    "switch_state": (lambda value: type(value) is int, "an integer"),
     "switch_page": (lambda value: type(value) is int, "an integer"),
     "switch_page_action": (lambda value: value in ("", *PAGE_ACTIONS), "empty, next, previous or back"),
 }
@@ -132,25 +154,28 @@ class SetButtonsCommand:
 
     def execute(self, api: StreamDeckServer, ui):
         deck_id = get_deck_id(ui, self.deck_index)
-        changes: tp.Dict[tp.Tuple[int, int], dict] = {}
+        changes: tp.Dict[tp.Tuple[int, int, tp.Optional[int]], dict] = {}
         for index, entry in enumerate(self.buttons):
             try:
-                page, button, values = self._check_entry(api, deck_id, entry)
+                page, button, state, values = self._check_entry(api, deck_id, entry)
             except ValueError as error:
                 raise ValueError(f"buttons[{index}]: {error}") from error
-            changes.setdefault((page, button), {}).update(values)
+            changes.setdefault((page, button, state), {}).update(values)
         return {"changed": api.set_buttons(deck_id, changes)}
 
     @staticmethod
-    def _check_entry(api: StreamDeckServer, deck_id: str, entry: tp.Any) -> tp.Tuple[int, int, dict]:
+    def _check_entry(api: StreamDeckServer, deck_id: str, entry: tp.Any) -> tp.Tuple[int, int, int, dict]:
         if not isinstance(entry, dict):
             raise ValueError("must be an object")
-        values = {field: value for field, value in entry.items() if field not in ("page", "button")}
+        values = {field: value for field, value in entry.items() if field not in ("page", "button", "state")}
         page = entry.get("page")
         if page is None:
             page = api.get_page(deck_id)
         button = entry.get("button")
-        api.check_button(deck_id, page, button)  # type: ignore [arg-type]
+        state = entry.get("state")
+        api.check_button(deck_id, page, button, state)  # type: ignore [arg-type]
+        if state is None:
+            state = api.get_button_state(deck_id, page, button)  # type: ignore [arg-type]
         for field, value in values.items():
             if field not in BUTTON_FIELDS:
                 raise ValueError(f"unknown field {field!r}")
@@ -160,7 +185,10 @@ class SetButtonsCommand:
         switch_page = values.get("switch_page")
         if switch_page and switch_page - 1 not in api.get_pages(deck_id):
             raise ValueError(f"switch_page must be 0 or the number of an existing page: {switch_page}")
-        return page, button, values  # type: ignore [return-value]
+        switch_state = values.get("switch_state")
+        if switch_state and switch_state - 1 not in api.get_button_states(deck_id, page, button):  # type: ignore
+            raise ValueError(f"switch_state must be 0 or the number of an existing button state: {switch_state}")
+        return page, button, state, values  # type: ignore [return-value]
 
 
 class GetButtonCommand:
@@ -173,7 +201,11 @@ class GetButtonCommand:
         deck_id = get_deck_id(ui, self.deck_index)
         page = api.get_page(deck_id) if self.page_index is None else self.page_index
         api.check_button(deck_id, page, self.button_index)
-        return {"button": api.get_button_values(deck_id, page, self.button_index)}
+        states = sorted(api.get_button_copy(deck_id, page, self.button_index).states)
+        return {
+            "button": api.get_button_values(deck_id, page, self.button_index),
+            "states": [api.get_button_values(deck_id, page, self.button_index, state) for state in states],
+        }
 
 
 class GetPageCommand:
@@ -190,6 +222,13 @@ class GetPageCommand:
             "current_page": api.get_page(deck_id),
             "pages": api.get_pages(deck_id),
             "page_cycle": api.get_page_cycle(deck_id),
+            "brightness": api.get_brightness(deck_id),
+            "badges": len(api.get_badges(deck_id)),
+            "multi_state_buttons": [
+                button
+                for button in range(api.decks_by_serial[deck_id].key_count())
+                if len(api.get_button_copy(deck_id, page, button).states) > 1
+            ],
             "buttons": [
                 api.get_button_values(deck_id, page, button)
                 for button in range(api.decks_by_serial[deck_id].key_count())
@@ -229,14 +268,201 @@ class MoveButtonsCommand:
         swap = entry.get("swap", False)
         if not isinstance(swap, bool):
             raise ValueError(f"swap must be true or false: {swap!r}")
-        places = []
-        for name in ("from", "to"):
-            place = entry.get(name)
-            if not isinstance(place, dict) or set(place) != {"page", "button"}:
-                raise ValueError(f"{name} must be an object with page and button")
-            api.check_button(deck_id, place["page"], place["button"])
-            places.append((place["page"], place["button"]))
-        return places[0], places[1], swap
+        source, target = (check_place(api, deck_id, entry.get(name), name) for name in ("from", "to"))
+        return source, target, swap
+
+
+def check_place(api: StreamDeckServer, deck_id: str, place: tp.Any, name: str) -> tp.Tuple[int, int]:
+    if not isinstance(place, dict) or set(place) != {"page", "button"}:
+        raise ValueError(f"{name} must be an object with page and button")
+    api.check_button(deck_id, place["page"], place["button"])
+    return place["page"], place["button"]
+
+
+def reload_window(ui, deck_id: str) -> None:
+    if deck_id == get_deck_id(ui, None):
+        ui.reload_buttons()
+
+
+class CopyButtonsCommand:
+    """Copies complete buttons, also to other pages"""
+
+    def __init__(self, cfg):
+        self.deck_index = cfg.get("deck")
+        self.copies = cfg["copies"]
+        if not isinstance(self.copies, list):
+            raise ValueError("copies must be a list")
+
+    def execute(self, api: StreamDeckServer, ui):
+        deck_id = get_deck_id(ui, self.deck_index)
+        new: tp.Dict[tp.Tuple[int, int], tp.Any] = {}
+        for index, entry in enumerate(self.copies):
+            try:
+                if not isinstance(entry, dict) or not {"from", "to"} <= set(entry) <= {"from", "to", "overwrite"}:
+                    raise ValueError("must be an object with from, to and optionally overwrite")
+                source = check_place(api, deck_id, entry["from"], "from")
+                target = check_place(api, deck_id, entry["to"], "to")
+                overwrite = entry.get("overwrite", False)
+                if not isinstance(overwrite, bool):
+                    raise ValueError(f"overwrite must be true or false: {overwrite!r}")
+                if not overwrite and not is_empty(new.get(target) or api.get_button_copy(deck_id, *target)):
+                    raise ValueError(f"the button {target[1]} on page {target[0]} is not empty, set overwrite")
+            except ValueError as error:
+                raise ValueError(f"copies[{index}]: {error}") from error
+            new[target] = api.get_button_copy(deck_id, *source)
+        api.place_buttons(deck_id, new)
+        reload_window(ui, deck_id)
+        return {"copied": len(self.copies)}
+
+
+class ClearButtonsCommand:
+    def __init__(self, cfg):
+        self.deck_index = cfg.get("deck")
+        self.buttons = cfg["buttons"]
+        if not isinstance(self.buttons, list):
+            raise ValueError("buttons must be a list")
+
+    def execute(self, api: StreamDeckServer, ui):
+        deck_id = get_deck_id(ui, self.deck_index)
+        places = {check_place(api, deck_id, place, f"buttons[{index}]") for index, place in enumerate(self.buttons)}
+        api.place_buttons(deck_id, {place: empty_button() for place in places})
+        reload_window(ui, deck_id)
+        return {"cleared": len(places)}
+
+
+class AddPageCommand:
+    def __init__(self, cfg):
+        self.deck_index = cfg.get("deck")
+
+    def execute(self, api: StreamDeckServer, ui):
+        deck_id = get_deck_id(ui, self.deck_index)
+        page = min(set(range(len(api.get_pages(deck_id)) + 1)) - set(api.get_pages(deck_id)))
+        buttons = {button: empty_button() for button in range(api.decks_by_serial[deck_id].key_count())}
+        api.change_pages(deck_id, add={page: buttons})
+        if deck_id == get_deck_id(ui, None):
+            ui.reload_pages()
+        return {"page": page}
+
+
+class RemovePageCommand:
+    def __init__(self, cfg):
+        self.deck_index = cfg.get("deck")
+        self.page_index = cfg["page"]
+        self.force = cfg.get("force", False)
+
+    def execute(self, api: StreamDeckServer, ui):
+        deck_id = get_deck_id(ui, self.deck_index)
+        api.check_page(deck_id, self.page_index)
+        if self.force is not True:
+            used = [
+                button
+                for button in sorted(api.state[deck_id].buttons[self.page_index])
+                if not is_empty(api.get_button_copy(deck_id, self.page_index, button))
+            ]
+            if used:
+                raise ValueError(f"the page {self.page_index} is not empty, set force to remove it: buttons {used}")
+        api.change_pages(deck_id, remove=[self.page_index])
+        if deck_id == get_deck_id(ui, None):
+            ui.reload_pages()
+        return {"removed": self.page_index, "current_page": api.get_page(deck_id)}
+
+
+class ChangeStatesCommand:
+    """Adds or removes a button state"""
+
+    def __init__(self, cfg):
+        self.deck_index = cfg.get("deck")
+        self.page_index = cfg.get("page")
+        self.button_index = cfg["button"]
+        self.state_index = cfg["state"] if cfg["command"] == "remove_button_state" else None
+
+    def execute(self, api: StreamDeckServer, ui):
+        deck_id = get_deck_id(ui, self.deck_index)
+        page = api.get_page(deck_id) if self.page_index is None else self.page_index
+        api.check_button(deck_id, page, self.button_index, self.state_index)
+        button = api.get_button_copy(deck_id, page, self.button_index)
+        if self.state_index is None:
+            state = min(set(range(len(button.states) + 1)) - set(button.states))
+            button.states[state] = type(button.states[button.state])()
+        else:
+            if len(button.states) == 1:
+                raise ValueError("the last button state cannot be removed")
+            state = self.state_index
+            del button.states[state]
+            if button.state == state:
+                button.state = min(button.states)
+        api.place_buttons(deck_id, {(page, self.button_index): button})
+        reload_window(ui, deck_id)
+        return {"state": state, "states": sorted(button.states)}
+
+
+class SetBadgesCommand:
+    """Shows short texts on buttons without changing the buttons"""
+
+    def __init__(self, cfg):
+        self.deck_index = cfg.get("deck")
+        self.badges = cfg["badges"]
+        self.toggle = cfg.get("toggle", False)
+        if not isinstance(self.badges, list):
+            raise ValueError("badges must be a list")
+
+    def execute(self, api: StreamDeckServer, ui):
+        deck_id = get_deck_id(ui, self.deck_index)
+        badges = {}
+        for index, entry in enumerate(self.badges):
+            try:
+                if not isinstance(entry, dict) or set(entry) != {"page", "button", "text"}:
+                    raise ValueError("must be an object with page, button and text")
+                api.check_button(deck_id, entry["page"], entry["button"])
+                text = entry["text"]
+                if not isinstance(text, str) or not 0 < len(text) <= MAX_BADGE_LENGTH or not text.isprintable():
+                    raise ValueError(f"text must have 1 to {MAX_BADGE_LENGTH} characters in one line: {text!r}")
+            except ValueError as error:
+                raise ValueError(f"badges[{index}]: {error}") from error
+            badges[(entry["page"], entry["button"])] = text
+        if self.toggle is True and api.get_badges(deck_id):
+            badges = {}
+        api.set_badges(deck_id, badges)
+        if deck_id == get_deck_id(ui, None):
+            ui.redraw_buttons()
+        return {"badges": len(badges)}
+
+
+class SleepCommand:
+    """Switches the display off, or on again"""
+
+    def __init__(self, cfg):
+        self.deck_index = cfg.get("deck")
+        self.sleep = cfg["command"] == "sleep"
+
+    def execute(self, api: StreamDeckServer, ui):
+        deck_id = get_deck_id(ui, self.deck_index)
+        if self.sleep:
+            api.sleep(deck_id)
+        else:
+            api.reset_dimmer(deck_id)
+
+
+class UndoCommand:
+    """Takes back the last command that was sent with undoable"""
+
+    def __init__(self, cfg):
+        self.deck_index = cfg.get("deck")
+        self.force = cfg.get("force", False)
+
+    def execute(self, api: StreamDeckServer, ui):
+        deck_id = get_deck_id(ui, self.deck_index)
+        step = api.undo(deck_id, self.force is True)
+        if deck_id == get_deck_id(ui, None):
+            if step.added_pages or step.removed_pages:
+                ui.reload_pages()
+            else:
+                ui.reload_buttons()
+        return {
+            "buttons": [{"page": page, "button": button} for page, button in sorted(step.buttons)],
+            "restored_pages": sorted(step.removed_pages),
+            "removed_pages": sorted(step.added_pages),
+        }
 
 
 class GetImageCommand:
@@ -327,7 +553,11 @@ class SetBrightnessCommand:
         deck_id = ui.device_list.itemData(ui.device_list.currentIndex())
         if self.deck_index is not None and ui.device_list.itemData(self.deck_index) is not None:
             deck_id = ui.device_list.itemData(self.deck_index)
+        if type(self.brightness) is not int or not 0 <= self.brightness <= 100:
+            raise ValueError(f"the brightness must be an integer from 0 to 100: {self.brightness!r}")
+        api.reset_dimmer(deck_id)
         api.set_brightness(deck_id, self.brightness)
+        return {"brightness": self.brightness}
 
 
 class SetButtonTextCommand:
@@ -528,7 +758,38 @@ class SetButtonFontSizeCommand:
         api.set_button_font_size(deck_id, self.page_index, self.button_index, self.button_font_size)
 
 
+COMMANDS: tp.Dict[str, tp.Callable[[dict], Command]] = {
+    "move_buttons": MoveButtonsCommand,
+    "copy_buttons": CopyButtonsCommand,
+    "clear_buttons": ClearButtonsCommand,
+    "add_page": AddPageCommand,
+    "remove_page": RemovePageCommand,
+    "add_button_state": ChangeStatesCommand,
+    "remove_button_state": ChangeStatesCommand,
+    "set_badges": SetBadgesCommand,
+    "sleep": SleepCommand,
+    "wake": SleepCommand,
+    "undo": UndoCommand,
+    "get_image": GetImageCommand,
+    "press_button": PressButtonCommand,
+}
+
+UNDOABLE = {
+    "set_buttons",
+    "move_buttons",
+    "copy_buttons",
+    "clear_buttons",
+    "add_page",
+    "remove_page",
+    "add_button_state",
+    "remove_button_state",
+    "set_state",
+}
+
+
 def create_command(cfg: dict) -> tp.Optional[Command]:
+    if cfg["command"] in COMMANDS:
+        return COMMANDS[cfg["command"]](cfg)
     if cfg["command"] == "set_page":
         return SetPageCommand(cfg)
     elif cfg["command"] in SwitchPageCommand.ACTIONS:
@@ -541,12 +802,6 @@ def create_command(cfg: dict) -> tp.Optional[Command]:
         return GetButtonCommand(cfg)
     elif cfg["command"] == "get_page":
         return GetPageCommand(cfg)
-    elif cfg["command"] == "move_buttons":
-        return MoveButtonsCommand(cfg)
-    elif cfg["command"] == "get_image":
-        return GetImageCommand(cfg)
-    elif cfg["command"] == "press_button":
-        return PressButtonCommand(cfg)
     elif cfg["command"] == "set_horizontal_alignment":
         return SetButtonTextHorizontalAlignmentCommand(cfg)
     elif cfg["command"] == "set_brightness":
@@ -586,4 +841,12 @@ def run_command(cfg: tp.Any, api: StreamDeckServer, ui) -> dict:
         raise ValueError(f"missing field {error}") from error
     if command is None:
         raise ValueError(f"unknown command {cfg['command']!r}")
-    return command.execute(api, ui) or {}
+    if cfg.get("undoable") is not True:
+        return command.execute(api, ui) or {}
+    if cfg["command"] not in UNDOABLE:
+        raise ValueError(f"{cfg['command']} cannot be undone")
+    deck_id = get_deck_id(ui, cfg.get("deck"))
+    before = deepcopy(api.state[deck_id].buttons)
+    result = command.execute(api, ui) or {}
+    api.remember_for_undo(deck_id, before)
+    return result

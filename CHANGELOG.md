@@ -16,6 +16,11 @@ The releases of this fork are listed here. Everything below is the history of th
 - `MOVE_BUTTONS` moves complete buttons with all their states, also to other pages.
 - `GET_IMAGE` saves a picture of a page or a button. The page does not have to be shown.
 - `PRESS_BUTTON` does the same as a key press.
+- `COPY_BUTTONS`, `CLEAR_BUTTONS`, `ADD_PAGE`, `REMOVE_PAGE`, `ADD_BUTTON_STATE` and `REMOVE_BUTTON_STATE`.
+- `UNDO` takes back changes that were sent with `--undoable`.
+- `SLEEP` switches the display off. The next key press only switches it on again.
+- `SET_BADGES` shows short texts in the corner of buttons without changing them.
+- `SET_BUTTONS` also sets keys, text to write, brightness and state switches, and works on any button state.
 - `streamdeck_ui.cli.client` is a client for the command socket that only needs the standard library.
 
 ## 4.1.5+fork.2 - 20 December 2026

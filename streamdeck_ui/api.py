@@ -3,7 +3,7 @@
 import os
 import threading
 from copy import deepcopy
-from dataclasses import asdict
+from dataclasses import asdict, dataclass
 from functools import partial
 from typing import Any, Dict, Iterable, List, Optional, Set, Tuple, Union
 
@@ -26,6 +26,7 @@ from streamdeck_ui.config import (
 )
 from streamdeck_ui.dimmer import Dimmer
 from streamdeck_ui.display.background_color_filter import BackgroundColorFilter
+from streamdeck_ui.display.badge_filter import BadgeFilter
 from streamdeck_ui.display.display_grid import DisplayGrid
 from streamdeck_ui.display.filter import Filter
 from streamdeck_ui.display.image_filter import ImageFilter
@@ -49,7 +50,15 @@ STORED_DEFAULTS: Dict[str, Tuple[Union[str, int], Union[str, int]]] = {
 }
 "Default values and what is stored instead, to not pollute .streamdeck_ui.json with entries of the default value"
 
-INVISIBLE_FIELDS = {"command", "switch_page", "switch_page_action"}
+INVISIBLE_FIELDS = {
+    "command",
+    "switch_page",
+    "switch_page_action",
+    "switch_state",
+    "keys",
+    "write",
+    "brightness_change",
+}
 "Fields of set_buttons which don't change how the button looks"
 
 
@@ -70,9 +79,26 @@ class StreamDeckSignalEmitter(QObject):
     cpu_changed = Signal(str, int)
 
 
-def _is_empty(button: ButtonMultiState) -> bool:
+def empty_button() -> ButtonMultiState:
+    return ButtonMultiState(states={0: ButtonState()})
+
+
+def is_empty(button: ButtonMultiState) -> bool:
     """Returns whether a button shows nothing and does nothing"""
     return not any(getattr(state, field) for state in button.states.values() for field in CONTENT_FIELDS)
+
+
+MAX_UNDO_STEPS = 20
+
+
+@dataclass
+class UndoStep:
+    buttons: Dict[Tuple[int, int], Tuple[ButtonMultiState, ButtonMultiState]]
+    """The buttons before and after the change, by page and button"""
+    removed_pages: Set[int]
+    """Pages which the change removed"""
+    added_pages: Set[int]
+    """Pages which the change added"""
 
 
 class StreamDeckServer:
@@ -130,6 +156,9 @@ class StreamDeckServer:
         "Pages to go back to, by serial number. Only kept in memory"
         self._page_numbers: Dict[str, Dict[int, Tuple[int, int]]] = {}
         "Values of the {page} and {pages} placeholders at the last rendering, by serial number and page"
+        self._badges: Dict[str, Dict[Tuple[int, int], str]] = {}
+        "Badges by serial number, page and button. Only kept in memory"
+        self._undo_steps: Dict[str, List[UndoStep]] = {}
 
     def stop_dimmer(self, serial_number: str) -> None:
         """Stops the dimmer for the given Stream Deck
@@ -448,20 +477,22 @@ class StreamDeckServer:
         if state is not None and state not in self.get_button_states(serial_number, page, button):
             raise ValueError(f"there is no button state with the index {state!r}")
 
-    def get_button_values(self, serial_number: str, page: int, button: int) -> Dict[str, Any]:
-        """Returns the stored values of the current state of a button, without creating missing buttons"""
+    def get_button_values(
+        self, serial_number: str, page: int, button: int, state: Optional[int] = None
+    ) -> Dict[str, Any]:
+        """Returns the stored values of a state of a button, by default of the current one, without creating missing buttons"""
         multi_state = self.state[serial_number].buttons[page].get(button, ButtonMultiState(states={0: ButtonState()}))
-        values = asdict(multi_state.states[multi_state.state])
-        return {"page": page, "button": button, "state": multi_state.state, **values}
+        state = multi_state.state if state is None else state
+        return {"page": page, "button": button, "state": state, **asdict(multi_state.states[state])}
 
-    def set_buttons(self, serial_number: str, changes: Dict[Tuple[int, int], Dict[str, Any]]) -> int:
+    def set_buttons(self, serial_number: str, changes: Dict[Tuple[int, int, Optional[int]], Dict[str, Any]]) -> int:
         """Sets fields of many buttons at once. The state is saved once and each changed button is drawn once.
 
         :param serial_number: The Stream Deck serial number
         :type serial_number: str
-        :param changes: The new values by ButtonState field name, for each page and button. The caller has to check
-        them, because invalid values would be saved.
-        :type changes: Dict[Tuple[int, int], Dict[str, Any]]
+        :param changes: The new values by ButtonState field name, for each page, button and button state. None is
+        the current state. The caller has to check them, because invalid values would be saved.
+        :type changes: Dict[Tuple[int, int, Optional[int]], Dict[str, Any]]
         :return: The number of buttons which were changed
         :rtype: int
         """
@@ -469,8 +500,9 @@ class StreamDeckServer:
         to_render: Set[Tuple[int, int]] = set()
         old_values: List[Tuple[ButtonState, str, Any]] = []
 
-        for (page, button), values in changes.items():
-            button_state = self._button_state(serial_number, page, button)
+        for (page, button, state), values in changes.items():
+            multi_state = self._button_multi_state(serial_number, page, button)
+            button_state = multi_state.states[multi_state.state if state is None else state]
             for field, value in values.items():
                 value = _stored_value(field, value)
                 old_value = getattr(button_state, field)
@@ -504,28 +536,12 @@ class StreamDeckServer:
         if visible:
             self.display_handlers[serial_number].synchronize()
 
-    def move_buttons(self, serial_number: str, moves: List[Tuple[Tuple[int, int], Tuple[int, int], bool]]) -> None:
-        """Moves complete buttons with all their states, one after the other. The state is saved once.
-
-        :param serial_number: The Stream Deck serial number
-        :type serial_number: str
-        :param moves: For each move the page and button to take, the page and button to put it, and whether to swap
-        them. Without swapping, the target has to be empty. The caller has to check that the buttons exist.
-        :type moves: List[Tuple[Tuple[int, int], Tuple[int, int], bool]]
-        """
+    def place_buttons(self, serial_number: str, new: Dict[Tuple[int, int], ButtonMultiState]) -> None:
+        """Puts complete buttons with all their states on the given pages and buttons. The state is saved once. The
+        caller has to check that the pages and buttons exist."""
         pages = self.state[serial_number].buttons
-        empty = ButtonMultiState(states={0: ButtonState()})
-        old = {place: pages[place[0]].get(place[1]) for move in moves for place in move[:2]}
-        new = {place: button or deepcopy(empty) for place, button in old.items()}
-
-        for index, (source, target, swap) in enumerate(moves):
-            if not swap and source != target and not _is_empty(new[target]):
-                raise ValueError(
-                    f"moves[{index}]: the button {target[1]} on page {target[0]} is not empty, set swap to swap them"
-                )
-            new[source], new[target] = new[target], new[source]
-
-        changed = {place for place in new if new[place] is not old[place]}
+        old = {(page, button): pages[page].get(button) for page, button in new}
+        changed = {place for place in new if new[place] != (old[place] or empty_button())}
         if not changed:
             return
         for page, button in changed:
@@ -541,6 +557,143 @@ class StreamDeckServer:
                     pages[page][button] = old_button
             raise
         self._render_buttons(serial_number, changed | self._update_page_numbers(serial_number))
+
+    def get_button_copy(self, serial_number: str, page: int, button: int) -> ButtonMultiState:
+        """Returns a copy of a button with all its states, or an empty button if it was never used"""
+        return deepcopy(self.state[serial_number].buttons[page].get(button) or empty_button())
+
+    def move_buttons(self, serial_number: str, moves: List[Tuple[Tuple[int, int], Tuple[int, int], bool]]) -> None:
+        """Moves complete buttons with all their states, one after the other. Badges move too.
+
+        :param serial_number: The Stream Deck serial number
+        :type serial_number: str
+        :param moves: For each move the page and button to take, the page and button to put it, and whether to swap
+        them. Without swapping, the target has to be empty. The caller has to check that the buttons exist.
+        :type moves: List[Tuple[Tuple[int, int], Tuple[int, int], bool]]
+        """
+        new = {place: self.get_button_copy(serial_number, *place) for move in moves for place in move[:2]}
+        badges = dict(self._badges.get(serial_number, {}))
+        for index, (source, target, swap) in enumerate(moves):
+            if not swap and source != target and not is_empty(new[target]):
+                raise ValueError(
+                    f"moves[{index}]: the button {target[1]} on page {target[0]} is not empty, set swap to swap them"
+                )
+            new[source], new[target] = new[target], new[source]
+            badges[source], badges[target] = badges.get(target, ""), badges.get(source, "")
+        old_badges = self._badges.get(serial_number, {})
+        self._badges[serial_number] = {place: text for place, text in badges.items() if text}
+        try:
+            self.place_buttons(serial_number, new)
+        except Exception:
+            self._badges[serial_number] = old_badges
+            raise
+
+    def set_badges(self, serial_number: str, badges: Dict[Tuple[int, int], str]) -> None:
+        """Shows short texts in the corner of buttons, by page and button. This replaces all badges, so an empty
+        dictionary removes them. They are not saved."""
+        old = self._badges.get(serial_number, {})
+        self._badges[serial_number] = badges
+        changed = {place for place in {*old, *badges} if old.get(place) != badges.get(place)}
+        self._render_buttons(serial_number, {place for place in changed if place[0] in self.get_pages(serial_number)})
+
+    def get_badges(self, serial_number: str) -> Dict[Tuple[int, int], str]:
+        return dict(self._badges.get(serial_number, {}))
+
+    def sleep(self, serial_number: str) -> None:
+        """Switches the display off. The next key press only switches it on again."""
+        self.dimmers[serial_number].brightness = self.get_brightness(serial_number)
+        self.dimmers[serial_number].sleep()
+
+    def change_pages(
+        self,
+        serial_number: str,
+        add: Optional[Dict[int, Dict[int, ButtonMultiState]]] = None,
+        remove: Iterable[int] = (),
+    ) -> None:
+        """Adds pages with the given buttons and removes pages, then saves once"""
+        pages = self.state[serial_number].buttons
+        old = dict(pages)
+        removed = set(remove)
+        remaining = sorted((set(pages) | set(add or {})) - removed)
+        if not remaining:
+            raise ValueError("the last page cannot be removed")
+
+        display_handler = self.display_handlers[serial_number]
+        for page, buttons in (add or {}).items():
+            pages[page] = buttons
+            display_handler.initialize_page(page)
+        current = self.get_page(serial_number)
+        if current in removed:
+            self.set_page(serial_number, min(remaining, key=lambda page: abs(page - current)))
+            self.forget_page_origins(serial_number)
+        for page in removed:
+            del pages[page]
+        try:
+            self._save_state()
+        except Exception:
+            pages.clear()
+            pages.update(old)
+            for page in add or {}:
+                display_handler.remove_page(page)
+            raise
+        for page in removed:
+            display_handler.remove_page(page)
+        self._page_origins[serial_number] = [
+            origin for origin in self._page_origins.get(serial_number, []) if origin not in removed
+        ]
+        added = {(page, button) for page, buttons in (add or {}).items() for button in buttons}
+        self._render_buttons(serial_number, added | self._update_page_numbers(serial_number))
+
+    def remember_for_undo(self, serial_number: str, before: Dict[int, Dict[int, ButtonMultiState]]) -> None:
+        """Remembers how to get from the current buttons back to the given ones. Only kept in memory."""
+        after = self.state[serial_number].buttons
+        places = {(page, button) for pages in (before, after) for page in pages for button in pages[page]}
+        buttons = {}
+        for page, button in places:
+            old = before.get(page, {}).get(button) or empty_button()
+            new = after.get(page, {}).get(button) or empty_button()
+            if old != new:
+                buttons[(page, button)] = (deepcopy(old), deepcopy(new))
+        step = UndoStep(buttons, set(before) - set(after), set(after) - set(before))
+        if step.buttons or step.removed_pages or step.added_pages:
+            steps = self._undo_steps.setdefault(serial_number, [])
+            steps.append(step)
+            del steps[:-MAX_UNDO_STEPS]
+
+    def undo(self, serial_number: str, force: bool = False) -> UndoStep:
+        """Takes back the last remembered change. Raises a ValueError if one of the buttons was changed since then,
+        unless force is set."""
+        steps = self._undo_steps.get(serial_number, [])
+        if not steps:
+            raise ValueError("there is nothing to undo")
+        step = steps[-1]
+        pages = self.state[serial_number].buttons
+        if step.removed_pages & set(pages) or step.added_pages - set(pages):
+            raise ValueError("pages were added or removed since then, this change cannot be undone")
+        if not force:
+            for (page, button), (_, new) in sorted(step.buttons.items()):
+                if page in pages and (pages[page].get(button) or empty_button()) != new:
+                    raise ValueError(f"the button {button} on page {page} was changed since then, set force to undo")
+            for page in step.added_pages:
+                for button, current in pages[page].items():
+                    if (page, button) not in step.buttons and not is_empty(current):
+                        raise ValueError(
+                            f"the button {button} on page {page} was changed since then, set force to undo"
+                        )
+
+        if step.removed_pages or step.added_pages:
+            add: Dict[int, Dict[int, ButtonMultiState]] = {
+                page: {button: empty_button() for button in range(self.decks_by_serial[serial_number].key_count())}
+                for page in step.removed_pages
+            }
+            for (page, button), (old, _) in step.buttons.items():
+                if page in add:
+                    add[page][button] = deepcopy(old)
+            self.change_pages(serial_number, add, step.added_pages)
+        rest = {place: deepcopy(old) for place, (old, _) in step.buttons.items() if place[0] in pages}
+        self.place_buttons(serial_number, rest)
+        steps.pop()
+        return step
 
     def swap_buttons(self, serial_number: str, page: int, source_button: int, target_button: int) -> None:
         """Swaps the properties of the source and target buttons"""
@@ -976,5 +1129,9 @@ class StreamDeckServer:
                     button_settings.text_horizontal_align,
                 )
             )
+
+        badge = self._badges.get(serial_number, {}).get((page, button))
+        if badge:
+            filters.append(BadgeFilter(badge))
 
         display_handler.replace(page, button, filters)
