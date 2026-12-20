@@ -31,6 +31,16 @@ class TestableStreamDeckServer(StreamDeckServer):
         return self._save_state
 
 
+def create_visual_deck() -> MagicMock:
+    """Creates a deck that a real DisplayGrid can draw on"""
+    deck = MagicMock()
+    deck.key_count.return_value = STREAMDECK_KEY_COUNT
+    deck.is_visual.return_value = True
+    deck.key_image_format.return_value = {"size": (72, 72), "format": "JPEG", "flip": (False, False), "rotation": 0}
+    deck.get_serial_number.return_value = STREAMDECK_SERIAL
+    return deck
+
+
 def create_test_api_server() -> TestableStreamDeckServer:
     """Created a testable version of the StreamDeckServer.
     with some default values."""

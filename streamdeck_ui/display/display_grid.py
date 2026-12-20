@@ -121,8 +121,12 @@ class DisplayGrid:
         # The first gets you to the end of one cycle (you could have called it
         # mid cycle). The second gets you one pass through. Worst case, you
         # do two full cycles. Best case, you do 1 full and one partial.
-        self.sync.wait()
-        self.sync.wait()
+        for _ in range(2):
+            while not self.sync.wait(0.1):
+                # The display thread ends when the Stream Deck is unplugged
+                thread = self.pipeline_thread
+                if thread is None or not thread.is_alive():
+                    return
 
     def _run(self):
         """Method that runs on background thread and updates the pipelines."""
