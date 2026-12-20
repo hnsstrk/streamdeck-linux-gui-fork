@@ -33,6 +33,7 @@ LIST_COMMANDS = {
     "copy_buttons": "copies",
     "clear_buttons": "buttons",
     "set_badges": "badges",
+    "set_marks": "marks",
 }
 "Commands which read a JSON list from stdin, and the field for it"
 
@@ -199,7 +200,7 @@ def execute():
         + "SET_PAGE, SET_BRIGHTNESS, SET_TEXT, SET_ALIGNMENT, SET_CMD, SET_KEYS, SET_WRITE, SET_ICON, CLEAR_ICON, SET_STATE, "
         + "SET_BACKGROUND_COLOR, SET_FONT_COLOR, SET_FONT_SIZE, NEXT_PAGE, PREVIOUS_PAGE, BACK, SET_SWITCH_PAGE_ACTION, "
         + "SET_HORIZONTAL_ALIGNMENT, SET_BUTTONS (reads a JSON list from stdin), GET_BUTTON, GET_PAGE, "
-        + "MOVE_BUTTONS, COPY_BUTTONS, CLEAR_BUTTONS, SET_BADGES (each reads a JSON list from stdin), GET_IMAGE, "
+        + "MOVE_BUTTONS, COPY_BUTTONS, CLEAR_BUTTONS, SET_BADGES, SET_MARKS (each reads a JSON list from stdin), GET_IMAGE, "
         + "PRESS_BUTTON, UNDO, SLEEP, WAKE, ADD_PAGE, REMOVE_PAGE, ADD_BUTTON_STATE, REMOVE_BUTTON_STATE",
         metavar="NAME",
     )

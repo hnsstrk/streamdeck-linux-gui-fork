@@ -7,6 +7,13 @@ All changes (including pre-releases) are now visible in the github release page 
 
 The releases of this fork are listed here. Everything below is the history of the original project.
 
+## 4.1.5+fork.4 - 20 December 2026
+
+### Features
+
+- `SET_MARKS` shows a colored bar at the left edge of buttons without changing them, for example for programs that
+  are running. Marks and badges do not affect each other.
+
 ## 4.1.5+fork.3 - 20 December 2026
 
 ### Features

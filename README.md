@@ -184,7 +184,7 @@ streamdeckc --action REMOVE_BUTTON_STATE --page 0 --button 3 --state 1
 
 `--undoable` works with all commands in this section, and with `SET_BUTTONS`, `MOVE_BUTTONS` and `SET_STATE`. The program remembers up to 20 changes until it ends. `UNDO` does nothing if one of the buttons was changed by something else since then, unless you add `--force`.
 
-### Sleep and badges
+### Sleep, badges and marks
 
 ```bash
 # Switch the display off and on again. The next key press also switches it on, and does nothing else
@@ -195,11 +195,16 @@ streamdeckc --action WAKE
 streamdeckc --action SET_BADGES --toggle <<'EOF'
 [{"page": 0, "button": 3, "text": "12"}, {"page": 0, "button": 4, "text": "7"}]
 EOF
+
+# Show a colored bar at the left edge of buttons, for example for running programs
+streamdeckc --action SET_MARKS <<'EOF'
+[{"page": 0, "button": 3, "color": "#4ade80"}]
+EOF
 ```
 
 Put `streamdeckc --action SLEEP` into the command of a button to get a sleep button. For brighter and darker buttons, use "Change Brightness" of the original.
 
-Each `SET_BADGES` replaces all badges, and an empty list removes them. A badge has 1 to 6 characters. Badges are drawn over the button, do not change it and are gone after a restart.
+Each `SET_BADGES` replaces all badges, each `SET_MARKS` all marks, and an empty list removes them. A badge has 1 to 6 characters. Badges and marks are drawn over the button, do not change it, do not affect each other and are gone after a restart.
 
 ### MCP server for AI assistants
 

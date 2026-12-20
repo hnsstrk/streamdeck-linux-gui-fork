@@ -30,6 +30,7 @@ from streamdeck_ui.display.badge_filter import BadgeFilter
 from streamdeck_ui.display.display_grid import DisplayGrid
 from streamdeck_ui.display.filter import Filter
 from streamdeck_ui.display.image_filter import ImageFilter
+from streamdeck_ui.display.mark_filter import MarkFilter
 from streamdeck_ui.display.text_filter import TextFilter
 from streamdeck_ui.logger import logger
 from streamdeck_ui.model import (
@@ -158,6 +159,9 @@ class StreamDeckServer:
         "Values of the {page} and {pages} placeholders at the last rendering, by serial number and page"
         self._badges: Dict[str, Dict[Tuple[int, int], str]] = {}
         "Badges by serial number, page and button. Only kept in memory"
+
+        self._marks: Dict[str, Dict[Tuple[int, int], str]] = {}
+        "Colors of the marks by serial number, page and button. Only kept in memory"
         self._undo_steps: Dict[str, List[UndoStep]] = {}
 
     def stop_dimmer(self, serial_number: str) -> None:
@@ -563,7 +567,7 @@ class StreamDeckServer:
         return deepcopy(self.state[serial_number].buttons[page].get(button) or empty_button())
 
     def move_buttons(self, serial_number: str, moves: List[Tuple[Tuple[int, int], Tuple[int, int], bool]]) -> None:
-        """Moves complete buttons with all their states, one after the other. Badges move too.
+        """Moves complete buttons with all their states, one after the other. Badges and marks move too.
 
         :param serial_number: The Stream Deck serial number
         :type serial_number: str
@@ -573,6 +577,7 @@ class StreamDeckServer:
         """
         new = {place: self.get_button_copy(serial_number, *place) for move in moves for place in move[:2]}
         badges = dict(self._badges.get(serial_number, {}))
+        marks = dict(self._marks.get(serial_number, {}))
         for index, (source, target, swap) in enumerate(moves):
             if not swap and source != target and not is_empty(new[target]):
                 raise ValueError(
@@ -580,12 +585,16 @@ class StreamDeckServer:
                 )
             new[source], new[target] = new[target], new[source]
             badges[source], badges[target] = badges.get(target, ""), badges.get(source, "")
+            marks[source], marks[target] = marks.get(target, ""), marks.get(source, "")
         old_badges = self._badges.get(serial_number, {})
+        old_marks = self._marks.get(serial_number, {})
         self._badges[serial_number] = {place: text for place, text in badges.items() if text}
+        self._marks[serial_number] = {place: color for place, color in marks.items() if color}
         try:
             self.place_buttons(serial_number, new)
         except Exception:
             self._badges[serial_number] = old_badges
+            self._marks[serial_number] = old_marks
             raise
 
     def set_badges(self, serial_number: str, badges: Dict[Tuple[int, int], str]) -> None:
@@ -598,6 +607,17 @@ class StreamDeckServer:
 
     def get_badges(self, serial_number: str) -> Dict[Tuple[int, int], str]:
         return dict(self._badges.get(serial_number, {}))
+
+    def set_marks(self, serial_number: str, marks: Dict[Tuple[int, int], str]) -> None:
+        """Shows colored bars at the left edge of buttons, by page and button. This replaces all marks, so an empty
+        dictionary removes them. They are not saved and do not touch the badges."""
+        old = self._marks.get(serial_number, {})
+        self._marks[serial_number] = marks
+        changed = {place for place in {*old, *marks} if old.get(place) != marks.get(place)}
+        self._render_buttons(serial_number, {place for place in changed if place[0] in self.get_pages(serial_number)})
+
+    def get_marks(self, serial_number: str) -> Dict[Tuple[int, int], str]:
+        return dict(self._marks.get(serial_number, {}))
 
     def sleep(self, serial_number: str) -> None:
         """Switches the display off. The next key press only switches it on again."""
@@ -1129,6 +1149,10 @@ class StreamDeckServer:
                     button_settings.text_horizontal_align,
                 )
             )
+
+        mark = self._marks.get(serial_number, {}).get((page, button))
+        if mark:
+            filters.append(MarkFilter(mark))
 
         badge = self._badges.get(serial_number, {}).get((page, button))
         if badge:

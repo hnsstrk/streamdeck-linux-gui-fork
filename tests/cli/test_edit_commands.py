@@ -7,6 +7,7 @@ from PIL import Image
 from streamdeck_ui.api import empty_button
 from streamdeck_ui.cli import commands
 from streamdeck_ui.display.badge_filter import BadgeFilter
+from streamdeck_ui.display.mark_filter import MarkFilter
 from tests.common import STREAMDECK_SERIAL as SERIAL
 from tests.common import create_test_api_server
 
@@ -218,6 +219,60 @@ def test_badge_fits_on_the_button_and_leaves_the_rest(text):
     button = Image.new("RGB", (96, 96), "#0000ff")
     image, _ = badge.transform(lambda: button.copy(), lambda _: None, True, 0)
     assert image.getpixel((2, 60)) == (0, 0, 255)
+
+
+def _mark_colors(api):
+    """Colors of the marks that are drawn, by page and button"""
+    drawn = {call.args[:2]: call.args[2] for call in api.display_handlers[SERIAL].replace.call_args_list}
+    return {place: [f.color for f in filters if isinstance(f, MarkFilter)] for place, filters in drawn.items()}
+
+
+def test_marks_and_badges_are_independent(api, ui):
+    before = deepcopy(_buttons(api))
+    api._save_state.reset_mock()
+    _run(api, ui, "set_badges", badges=[{"page": 0, "button": 0, "text": "7"}])
+    assert _run(api, ui, "set_marks", marks=[{"page": 0, "button": 0, "color": "#4ade80"}]) == {"marks": 1}
+    assert _mark_colors(api)[(0, 0)] == ["#4ade80"]
+    assert _badge_texts(api)[(0, 0)] == ["7"]
+
+    _run(api, ui, "set_badges", badges=[])
+    assert _mark_colors(api)[(0, 0)] == ["#4ade80"]
+    assert _run(api, ui, "set_marks", marks=[]) == {"marks": 0}
+    assert _mark_colors(api)[(0, 0)] == []
+    assert _buttons(api) == before
+    api._save_state.assert_not_called()
+
+
+def test_only_changed_marks_are_drawn(api, ui):
+    marks = [{"page": 0, "button": 0, "color": "#4ade80"}, {"page": 1, "button": 2, "color": "#4ade80"}]
+    _run(api, ui, "set_marks", marks=marks)
+    api.display_handlers[SERIAL].replace.reset_mock()
+    _run(api, ui, "set_marks", marks=[marks[0], {**marks[1], "color": "#3b9dff"}])
+    assert _mark_colors(api) == {(1, 2): ["#3b9dff"]}
+
+
+def test_mark_moves_with_its_button(api, ui):
+    _clear(api, 1, 2)
+    _run(api, ui, "set_marks", marks=[{"page": 0, "button": 0, "color": "#4ade80"}])
+    _run(api, ui, "move_buttons", moves=[{"from": _place(0, 0), "to": _place(1, 2)}])
+    assert api.get_marks(SERIAL) == {(1, 2): "#4ade80"}
+
+
+@pytest.mark.parametrize("color", ["", "nonsense", None, 5])
+def test_invalid_marks_are_rejected(api, ui, color):
+    with pytest.raises(ValueError, match=r"marks\[0\]"):
+        _run(api, ui, "set_marks", marks=[{"page": 0, "button": 0, "color": color}])
+
+
+def test_mark_leaves_room_for_badge_and_text():
+    mark = MarkFilter("#4ade80")
+    mark.initialize((96, 96))
+    left, top, right, bottom = mark.image.getbbox()
+    assert right <= 12 and top >= 32 and bottom <= 76
+    button = Image.new("RGB", (96, 96), "#0000ff")
+    image, _ = mark.transform(lambda: button.copy(), lambda _: None, True, 0)
+    assert image.getpixel((5, 54)) == (0x4A, 0xDE, 0x80)
+    assert image.getpixel((48, 48)) == (0, 0, 255)
 
 
 def test_brightness_is_checked(api, ui):

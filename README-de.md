@@ -184,7 +184,7 @@ streamdeckc --action REMOVE_BUTTON_STATE --page 0 --button 3 --state 1
 
 `--undoable` funktioniert mit allen Befehlen in diesem Abschnitt und mit `SET_BUTTONS`, `MOVE_BUTTONS` und `SET_STATE`. Das Programm merkt sich bis zu 20 Änderungen, bis es beendet wird. `UNDO` tut nichts, wenn eine der Tasten seitdem anderweitig geändert wurde, außer mit `--force`.
 
-### Schlafen und Badges
+### Schlafen, Badges und Markierungen
 
 ```bash
 # Das Display aus- und wieder einschalten. Auch der nächste Tastendruck schaltet es ein und tut sonst nichts
@@ -195,11 +195,16 @@ streamdeckc --action WAKE
 streamdeckc --action SET_BADGES --toggle <<'EOF'
 [{"page": 0, "button": 3, "text": "12"}, {"page": 0, "button": 4, "text": "7"}]
 EOF
+
+# Farbigen Strich am linken Rand von Tasten zeigen, zum Beispiel für laufende Programme
+streamdeckc --action SET_MARKS <<'EOF'
+[{"page": 0, "button": 3, "color": "#4ade80"}]
+EOF
 ```
 
 Mit `streamdeckc --action SLEEP` als Kommando wird eine Taste zur Schlaftaste. Für heller und dunkler gibt es im Original schon „Change Brightness“.
 
-Jedes `SET_BADGES` ersetzt alle Badges, eine leere Liste entfernt sie. Ein Badge hat 1 bis 6 Zeichen. Badges werden über die Taste gezeichnet, ändern sie nicht und sind nach einem Neustart weg.
+Jedes `SET_BADGES` ersetzt alle Badges, jedes `SET_MARKS` alle Striche, und eine leere Liste entfernt sie. Ein Badge hat 1 bis 6 Zeichen. Badges und Striche werden über die Taste gezeichnet, ändern sie nicht, stören einander nicht und sind nach einem Neustart weg.
 
 ### MCP-Server für KI-Assistenten
 

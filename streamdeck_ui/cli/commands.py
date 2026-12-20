@@ -428,6 +428,35 @@ class SetBadgesCommand:
         return {"badges": len(badges)}
 
 
+class SetMarksCommand:
+    """Shows colored bars on buttons without changing the buttons"""
+
+    def __init__(self, cfg):
+        self.deck_index = cfg.get("deck")
+        self.marks = cfg["marks"]
+        if not isinstance(self.marks, list):
+            raise ValueError("marks must be a list")
+
+    def execute(self, api: StreamDeckServer, ui):
+        deck_id = get_deck_id(ui, self.deck_index)
+        marks = {}
+        for index, entry in enumerate(self.marks):
+            try:
+                if not isinstance(entry, dict) or set(entry) != {"page", "button", "color"}:
+                    raise ValueError("must be an object with page, button and color")
+                api.check_button(deck_id, entry["page"], entry["button"])
+                color = entry["color"]
+                if not color or not is_valid_color(color):
+                    raise ValueError(f"invalid color: {color!r}")
+            except ValueError as error:
+                raise ValueError(f"marks[{index}]: {error}") from error
+            marks[(entry["page"], entry["button"])] = color
+        api.set_marks(deck_id, marks)
+        if deck_id == get_deck_id(ui, None):
+            ui.redraw_buttons()
+        return {"marks": len(marks)}
+
+
 class SleepCommand:
     """Switches the display off, or on again"""
 
@@ -767,6 +796,7 @@ COMMANDS: tp.Dict[str, tp.Callable[[dict], Command]] = {
     "add_button_state": ChangeStatesCommand,
     "remove_button_state": ChangeStatesCommand,
     "set_badges": SetBadgesCommand,
+    "set_marks": SetMarksCommand,
     "sleep": SleepCommand,
     "wake": SleepCommand,
     "undo": UndoCommand,
