@@ -1,4 +1,6 @@
+import io
 import os
+import socket
 import stat
 import subprocess  # nosec - test only runs a fixed command
 import time
@@ -147,3 +149,84 @@ def test_client_sends_page_commands(monkeypatch, args, expected):
     server.execute()
 
     assert write_json.call_args.args[1] == expected
+
+
+def _run_client(monkeypatch, args, reply=None, stdin=""):
+    sock = MagicMock()
+    write_json = MagicMock()
+    monkeypatch.setattr(server.socket, "socket", MagicMock(return_value=sock))
+    monkeypatch.setattr(server, "write_json", write_json)
+    monkeypatch.setattr(server, "read_json", MagicMock(return_value=reply))
+    monkeypatch.setattr(server.sys, "argv", ["streamdeckc", *args])
+    monkeypatch.setattr(server.sys, "stdin", io.StringIO(stdin))
+    server.execute()
+    return write_json.call_args.args[1] if write_json.called else None
+
+
+def test_client_prints_requested_reply(monkeypatch, capsys):
+    sent = _run_client(monkeypatch, ["-a", "GET_BUTTON", "-b", "2"], {"ok": True, "button": {"text": "ü"}})
+
+    assert sent == {"command": "get_button", "deck": None, "page": None, "button": 2, "reply": True}
+    assert capsys.readouterr().out == '{"ok": true, "button": {"text": "ü"}}\n'
+
+
+def test_client_waits_for_reply_on_request_only(monkeypatch, capsys):
+    assert _run_client(monkeypatch, ["-a", "NEXT_PAGE"]) == {"command": "next_page", "deck": None}
+    assert capsys.readouterr().out == ""
+
+    sent = _run_client(monkeypatch, ["-a", "NEXT_PAGE", "--reply"], {"ok": True, "page": 1})
+    assert sent == {"command": "next_page", "deck": None, "reply": True}
+    assert capsys.readouterr().out == '{"ok": true, "page": 1}\n'
+
+
+@pytest.mark.parametrize("reply, error", [({"ok": False, "error": "no way"}, "error: no way"), (None, "no reply")])
+def test_client_fails_if_the_command_failed(monkeypatch, capsys, reply, error):
+    with pytest.raises(SystemExit) as exit_info:
+        _run_client(monkeypatch, ["-a", "GET_PAGE"], reply)
+
+    assert exit_info.value.code == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert error in captured.err
+
+
+def test_client_reads_buttons_from_stdin(monkeypatch):
+    sent = _run_client(
+        monkeypatch, ["-a", "SET_BUTTONS"], {"ok": True, "changed": 1}, '[{"page": 0, "button": 1, "text": "a"}]'
+    )
+
+    assert sent == {
+        "command": "set_buttons",
+        "deck": None,
+        "buttons": [{"page": 0, "button": 1, "text": "a"}],
+        "reply": True,
+    }
+
+
+def test_client_rejects_invalid_stdin(monkeypatch, capsys):
+    with pytest.raises(SystemExit):
+        _run_client(monkeypatch, ["-a", "SET_BUTTONS"], None, "{")
+
+    assert "JSON" in capsys.readouterr().err
+    server.write_json.assert_not_called()
+
+
+def test_client_sends_horizontal_alignment(monkeypatch):
+    sent = _run_client(monkeypatch, ["-a", "SET_HORIZONTAL_ALIGNMENT", "-b", "1", "--alignment", "left"])
+
+    assert sent == {"command": "set_horizontal_alignment", "deck": None, "page": None, "button": 1, "alignment": "left"}
+
+
+def test_client_fails_if_the_reply_times_out(monkeypatch, capsys):
+    monkeypatch.setattr(server, "REPLY_TIMEOUT_SECOND", 0.05)
+    server_side, client_side = socket.socketpair()
+    client_side = MagicMock(wraps=client_side)
+    monkeypatch.setattr(server.socket, "socket", MagicMock(return_value=client_side))
+    client_side.connect = MagicMock()
+    monkeypatch.setattr(server.sys, "argv", ["streamdeckc", "-a", "GET_PAGE"])
+
+    with server_side, pytest.raises(SystemExit) as exit_info:
+        server.execute()
+
+    assert exit_info.value.code == 1
+    assert "no reply" in capsys.readouterr().err

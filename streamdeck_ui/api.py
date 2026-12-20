@@ -3,8 +3,9 @@
 import os
 import threading
 from copy import deepcopy
+from dataclasses import asdict
 from functools import partial
-from typing import Dict, List, Optional, Tuple, Union
+from typing import Any, Dict, Iterable, List, Optional, Set, Tuple, Union
 
 from PIL.ImageQt import ImageQt
 from PySide6.QtCore import QObject, Signal
@@ -38,6 +39,21 @@ from streamdeck_ui.model import (
     DeckState,
 )
 from streamdeck_ui.stream_deck_monitor import StreamDeckMonitor
+
+STORED_DEFAULTS: Dict[str, Tuple[Union[str, int], Union[str, int]]] = {
+    "font_color": (DEFAULT_FONT_COLOR, ""),
+    "background_color": (DEFAULT_BACKGROUND_COLOR, ""),
+    "font_size": (DEFAULT_FONT_SIZE, 0),
+}
+"Default values and what is stored instead, to not pollute .streamdeck_ui.json with entries of the default value"
+
+INVISIBLE_FIELDS = {"command", "switch_page", "switch_page_action"}
+"Fields of set_buttons which don't change how the button looks"
+
+
+def _stored_value(field: str, value: Any) -> Any:
+    default, stored_default = STORED_DEFAULTS.get(field, (None, None))
+    return stored_default if value == default else value
 
 
 class KeySignalEmitter(QObject):
@@ -269,7 +285,7 @@ class StreamDeckServer:
             serial_number, new_page_index, self.decks_by_serial[serial_number].key_count()
         )
         self.display_handlers[serial_number].initialize_page(new_page_index)
-        self._update_page_numbers(serial_number)
+        self._render_buttons(serial_number, self._update_page_numbers(serial_number))
         self.display_handlers[serial_number].synchronize()
 
         return new_page_index
@@ -301,8 +317,7 @@ class StreamDeckServer:
         self._page_origins[serial_number] = [
             origin for origin in self._page_origins.get(serial_number, []) if origin != page
         ]
-        if self._update_page_numbers(serial_number):
-            self.display_handlers[serial_number].synchronize()
+        self._render_buttons(serial_number, self._update_page_numbers(serial_number))
 
     def _on_steam_deck_detached(self, deck_id: str):
         serial_number = self.decks_map_id_to_serial.get(deck_id, None)
@@ -387,8 +402,7 @@ class StreamDeckServer:
         if len(self.get_button_states(serial_number, page, button)) == 1:
             return
         del self._button_multi_state(serial_number, page, button).states[state]
-        if self._update_page_numbers(serial_number):
-            self.display_handlers[serial_number].synchronize()
+        self._render_buttons(serial_number, self._update_page_numbers(serial_number))
 
     def set_button_state(self, serial_number: str, page: int, button: int, state: int) -> None:
         """Sets the state of a button"""
@@ -410,6 +424,78 @@ class StreamDeckServer:
         if self.get_button_switch_state(serial_number, page, button) != switch_state:
             self._button_state(serial_number, page, button).switch_state = switch_state
             self._save_state()
+
+    def check_page(self, serial_number: str, page: int) -> None:
+        """Raises a ValueError if the Stream Deck is not attached or the page does not exist. The other methods
+        create missing pages and buttons."""
+        if serial_number not in self.display_handlers:
+            raise ValueError("the Stream Deck is not attached")
+        if type(page) is not int or page not in self.state[serial_number].buttons:
+            raise ValueError(f"there is no page with the index {page!r}")
+
+    def check_button(self, serial_number: str, page: int, button: int, state: Optional[int] = None) -> None:
+        """Raises a ValueError if the page, the button or the button state does not exist"""
+        self.check_page(serial_number, page)
+        if type(button) is not int or not 0 <= button < self.decks_by_serial[serial_number].key_count():
+            raise ValueError(f"there is no button with the index {button!r}")
+        if state is not None and state not in self.get_button_states(serial_number, page, button):
+            raise ValueError(f"there is no button state with the index {state!r}")
+
+    def get_button_values(self, serial_number: str, page: int, button: int) -> Dict[str, Any]:
+        """Returns the stored values of the current state of a button, without creating missing buttons"""
+        multi_state = self.state[serial_number].buttons[page].get(button, ButtonMultiState(states={0: ButtonState()}))
+        values = asdict(multi_state.states[multi_state.state])
+        return {"page": page, "button": button, "state": multi_state.state, **values}
+
+    def set_buttons(self, serial_number: str, changes: Dict[Tuple[int, int], Dict[str, Any]]) -> int:
+        """Sets fields of many buttons at once. The state is saved once and each changed button is drawn once.
+
+        :param serial_number: The Stream Deck serial number
+        :type serial_number: str
+        :param changes: The new values by ButtonState field name, for each page and button. The caller has to check
+        them, because invalid values would be saved.
+        :type changes: Dict[Tuple[int, int], Dict[str, Any]]
+        :return: The number of buttons which were changed
+        :rtype: int
+        """
+        changed: Set[Tuple[int, int]] = set()
+        to_render: Set[Tuple[int, int]] = set()
+        old_values: List[Tuple[ButtonState, str, Any]] = []
+
+        for (page, button), values in changes.items():
+            button_state = self._button_state(serial_number, page, button)
+            for field, value in values.items():
+                value = _stored_value(field, value)
+                old_value = getattr(button_state, field)
+                if value == old_value:
+                    continue
+                setattr(button_state, field, value)
+                old_values.append((button_state, field, old_value))
+                changed.add((page, button))
+                if field not in INVISIBLE_FIELDS:
+                    to_render.add((page, button))
+
+        if not changed:
+            return 0
+
+        try:
+            self._save_state()
+        except Exception:
+            for button_state, field, old_value in old_values:
+                setattr(button_state, field, old_value)
+            raise
+
+        self._render_buttons(serial_number, to_render | self._update_page_numbers(serial_number))
+        return len(changed)
+
+    def _render_buttons(self, serial_number: str, buttons: Iterable[Tuple[int, int]]) -> None:
+        """Draws the given buttons, each a page and a button, and waits for the display if one of them is visible"""
+        visible = False
+        for page, button in buttons:
+            self._update_button_filters(serial_number, page, button)
+            visible = visible or page == self.get_page(serial_number)
+        if visible:
+            self.display_handlers[serial_number].synchronize()
 
     def swap_buttons(self, serial_number: str, page: int, source_button: int, target_button: int) -> None:
         """Swaps the properties of the source and target buttons"""
@@ -475,10 +561,8 @@ class StreamDeckServer:
 
     def set_button_font_color(self, serial_number: str, page: int, button: int, color: str) -> None:
         """Sets the text color associated with a button"""
+        color = _stored_value("font_color", color)
         if self.get_button_font_color(serial_number, page, button) != color:
-            # Don't pollute .streamdeck_ui.json with entries of the default value
-            if color == DEFAULT_FONT_COLOR:
-                color = ""
             self._button_state(serial_number, page, button).font_color = color
             self._save_state()
             self._update_button_filters(serial_number, page, button)
@@ -495,10 +579,8 @@ class StreamDeckServer:
 
     def set_button_background_color(self, serial_number: str, page: int, button: int, color: str) -> None:
         """Sets the background color associated with a button"""
+        color = _stored_value("background_color", color)
         if self.get_button_background_color(serial_number, page, button) != color:
-            # Don't pollute .streamdeck_ui.json with entries of the default value
-            if color == DEFAULT_BACKGROUND_COLOR:
-                color = ""
             self._button_state(serial_number, page, button).background_color = color
             self._save_state()
             self._update_button_filters(serial_number, page, button)
@@ -564,8 +646,7 @@ class StreamDeckServer:
         if self.get_button_switch_page_action(serial_number, page, button) != action:
             self._button_state(serial_number, page, button).switch_page_action = action
             self._save_state()
-            if self._update_page_numbers(serial_number):
-                self.display_handlers[serial_number].synchronize()
+            self._render_buttons(serial_number, self._update_page_numbers(serial_number))
 
     def get_button_switch_page_action(self, serial_number: str, page: int, button: int) -> str:
         """Returns how the button switches the page. Empty implies to go to the page of get_button_switch_page."""
@@ -578,10 +659,10 @@ class StreamDeckServer:
             self._save_state()
 
     def set_button_font(self, serial_number: str, page: int, button: int, font: str) -> None:
+        # Don't pollute .streamdeck_ui.json with entries of the default value
+        if font.endswith(DEFAULT_FONT):
+            font = ""
         if self.get_button_font(serial_number, page, button) != font:
-            # Don't pollute .streamdeck_ui.json with entries of the default value
-            if font.endswith(DEFAULT_FONT):
-                font = ""
             self._button_state(serial_number, page, button).font = font
             self._save_state()
             self._update_button_filters(serial_number, page, button)
@@ -593,10 +674,8 @@ class StreamDeckServer:
         return self._button_state(serial_number, page, button).font_size
 
     def set_button_font_size(self, serial_number: str, page: int, button: int, font_size: int) -> None:
+        font_size = _stored_value("font_size", font_size)
         if self.get_button_font_size(serial_number, page, button) != font_size:
-            # Don't pollute .streamdeck_ui.json with entries of the default value
-            if font_size == DEFAULT_FONT_SIZE:
-                font_size = 0
             self._button_state(serial_number, page, button).font_size = font_size
             self._save_state()
             self._update_button_filters(serial_number, page, button)
@@ -779,21 +858,20 @@ class StreamDeckServer:
             for counted in [cycle if page in cycle else pages]
         }
 
-    def _update_page_numbers(self, serial_number: str) -> bool:
-        """Renders the buttons with page placeholders again if their numbers changed. Returns True if there were any."""
+    def _update_page_numbers(self, serial_number: str) -> Set[Tuple[int, int]]:
+        """Returns the buttons with page placeholders whose numbers changed, so they have to be drawn again"""
         old_numbers = self._page_numbers.get(serial_number, {})
         numbers = self._calculate_page_numbers(serial_number)
         self._page_numbers[serial_number] = numbers
-        updated = False
+        changed = set()
         for page, buttons in self.state[serial_number].buttons.items():
             if numbers[page] == old_numbers.get(page):
                 continue
             for button in buttons:
                 text = self._button_state(serial_number, page, button).text
                 if "{page}" in text or "{pages}" in text:
-                    self._update_button_filters(serial_number, page, button)
-                    updated = True
-        return updated
+                    changed.add((page, button))
+        return changed
 
     def _update_button_filters(self, serial_number: str, page: int, button: int):
         """Sets the filters for a given button. Any previous filters are replaced.

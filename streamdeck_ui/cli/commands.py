@@ -1,12 +1,15 @@
+import os
 import re
 import typing as tp
 
 from streamdeck_ui.api import StreamDeckServer
-from streamdeck_ui.model import PAGE_ACTION_BACK, PAGE_ACTION_NEXT, PAGE_ACTION_PREVIOUS
+from streamdeck_ui.model import PAGE_ACTION_BACK, PAGE_ACTION_NEXT, PAGE_ACTION_PREVIOUS, PAGE_ACTIONS
 from streamdeck_ui.ui_main import Ui_MainWindow
 
 MIN_FONT_SIZE = 6
 MAX_FONT_SIZE = 72
+VERTICAL_ALIGNMENTS = ("", "top", "middle-top", "middle", "middle-bottom", "bottom")
+HORIZONTAL_ALIGNMENTS = ("", "left", "center", "right")
 
 
 def is_valid_color(color: tp.Any) -> bool:
@@ -17,9 +20,35 @@ def is_valid_font_size(size: tp.Any) -> bool:
     return isinstance(size, int) and MIN_FONT_SIZE <= size <= MAX_FONT_SIZE
 
 
+def is_existing_file(path: tp.Any) -> bool:
+    return isinstance(path, str) and os.path.isfile(os.path.expanduser(path))
+
+
+# The fields of set_buttons, how to check them and the description of valid values. They have the same names as in
+# the configuration file. The value for "not set" is valid too, so values of get_button can be written back.
+BUTTON_FIELDS: tp.Dict[str, tp.Tuple[tp.Callable[[tp.Any], bool], str]] = {
+    "icon": (lambda value: value == "" or is_existing_file(value), "an existing file or empty"),
+    "text": (lambda value: isinstance(value, str), "a string"),
+    "background_color": (lambda value: value == "" or is_valid_color(value), "in the format #rrggbb or empty"),
+    "font_color": (lambda value: value == "" or is_valid_color(value), "in the format #rrggbb or empty"),
+    "font_size": (
+        lambda value: type(value) is int and (value == 0 or is_valid_font_size(value)),
+        f"an integer from {MIN_FONT_SIZE} to {MAX_FONT_SIZE} or 0",
+    ),
+    "text_vertical_align": (
+        lambda value: value in VERTICAL_ALIGNMENTS,
+        "empty, top, middle-top, middle, middle-bottom or bottom",
+    ),
+    "text_horizontal_align": (lambda value: value in HORIZONTAL_ALIGNMENTS, "empty, left, center or right"),
+    "command": (lambda value: isinstance(value, str), "a string"),
+    "switch_page": (lambda value: type(value) is int, "an integer"),
+    "switch_page_action": (lambda value: value in ("", *PAGE_ACTIONS), "empty, next, previous or back"),
+}
+
+
 class Command(tp.Protocol):
-    def execute(self, api: StreamDeckServer, ui: tp.Any) -> None:
-        pass
+    def execute(self, api: StreamDeckServer, ui: tp.Any) -> tp.Optional[dict]:
+        """Runs the command. The returned values are part of the reply."""
 
 
 def select_page_tab(ui, page: int) -> None:
@@ -48,11 +77,12 @@ class SetPageCommand:
         deck_id = selected_deck_id
         if self.deck_index is not None and ui.device_list.itemData(self.deck_index) is not None:
             deck_id = ui.device_list.itemData(self.deck_index)
-        if api.get_page(deck_id) == self.page_index:
-            return
-        api.set_page(deck_id, self.page_index)
-        if deck_id == selected_deck_id:
-            select_page_tab(ui, self.page_index)
+        api.check_page(deck_id, self.page_index)
+        if api.get_page(deck_id) != self.page_index:
+            api.set_page(deck_id, self.page_index)
+            if deck_id == selected_deck_id:
+                select_page_tab(ui, self.page_index)
+        return {"page": self.page_index}
 
 
 class SwitchPageCommand:
@@ -67,6 +97,7 @@ class SwitchPageCommand:
         page = api.switch_page(deck_id, self.action)
         if deck_id == get_deck_id(ui, None):
             select_page_tab(ui, page)
+        return {"page": page}
 
 
 class SetButtonSwitchPageActionCommand:
@@ -79,7 +110,84 @@ class SetButtonSwitchPageActionCommand:
     def execute(self, api: StreamDeckServer, ui):
         deck_id = get_deck_id(ui, self.deck_index)
         page = api.get_page(deck_id) if self.page_index is None else self.page_index
+        api.check_button(deck_id, page, self.button_index)
         api.set_button_switch_page_action(deck_id, page, self.button_index, self.action)
+
+
+class SetButtonsCommand:
+    """Sets fields of many buttons. Everything is checked before the first button is changed."""
+
+    def __init__(self, cfg):
+        self.deck_index = cfg.get("deck")
+        self.buttons = cfg["buttons"]
+        if not isinstance(self.buttons, list):
+            raise ValueError("buttons must be a list")
+
+    def execute(self, api: StreamDeckServer, ui):
+        deck_id = get_deck_id(ui, self.deck_index)
+        changes: tp.Dict[tp.Tuple[int, int], dict] = {}
+        for index, entry in enumerate(self.buttons):
+            try:
+                page, button, values = self._check_entry(api, deck_id, entry)
+            except ValueError as error:
+                raise ValueError(f"buttons[{index}]: {error}") from error
+            changes.setdefault((page, button), {}).update(values)
+        return {"changed": api.set_buttons(deck_id, changes)}
+
+    @staticmethod
+    def _check_entry(api: StreamDeckServer, deck_id: str, entry: tp.Any) -> tp.Tuple[int, int, dict]:
+        if not isinstance(entry, dict):
+            raise ValueError("must be an object")
+        values = {field: value for field, value in entry.items() if field not in ("page", "button")}
+        page = entry.get("page")
+        if page is None:
+            page = api.get_page(deck_id)
+        button = entry.get("button")
+        api.check_button(deck_id, page, button)  # type: ignore [arg-type]
+        for field, value in values.items():
+            if field not in BUTTON_FIELDS:
+                raise ValueError(f"unknown field {field!r}")
+            is_valid, description = BUTTON_FIELDS[field]
+            if not is_valid(value):
+                raise ValueError(f"{field} must be {description}: {value!r}")
+        switch_page = values.get("switch_page")
+        if switch_page and switch_page - 1 not in api.get_pages(deck_id):
+            raise ValueError(f"switch_page must be 0 or the number of an existing page: {switch_page}")
+        return page, button, values  # type: ignore [return-value]
+
+
+class GetButtonCommand:
+    def __init__(self, cfg):
+        self.deck_index = cfg.get("deck")
+        self.page_index = cfg.get("page")
+        self.button_index = cfg["button"]
+
+    def execute(self, api: StreamDeckServer, ui):
+        deck_id = get_deck_id(ui, self.deck_index)
+        page = api.get_page(deck_id) if self.page_index is None else self.page_index
+        api.check_button(deck_id, page, self.button_index)
+        return {"button": api.get_button_values(deck_id, page, self.button_index)}
+
+
+class GetPageCommand:
+    def __init__(self, cfg):
+        self.deck_index = cfg.get("deck")
+        self.page_index = cfg.get("page")
+
+    def execute(self, api: StreamDeckServer, ui):
+        deck_id = get_deck_id(ui, self.deck_index)
+        page = api.get_page(deck_id) if self.page_index is None else self.page_index
+        api.check_page(deck_id, page)
+        return {
+            "page": page,
+            "current_page": api.get_page(deck_id),
+            "pages": api.get_pages(deck_id),
+            "page_cycle": api.get_page_cycle(deck_id),
+            "buttons": [
+                api.get_button_values(deck_id, page, button)
+                for button in range(api.decks_by_serial[deck_id].key_count())
+            ],
+        }
 
 
 class SetButtonStateCommand:
@@ -94,10 +202,22 @@ class SetButtonStateCommand:
         if self.deck_index is not None and ui.device_list.itemData(self.deck_index) is not None:
             deck_id = ui.device_list.itemData(self.deck_index)
         page_id = api.get_page(deck_id) if self.page_index is None else self.page_index
+        api.check_button(deck_id, page_id, self.button_index, self.button_state_index)
         if api.get_button_state(deck_id, page_id, self.button_index) == self.button_state_index:
             return
         api.set_button_state(deck_id, page_id, self.button_index, self.button_state_index)
-        ui.button_states.setCurrentIndex(self.button_state_index)
+        # The tabs belong to the selected button, which may be another one
+        target = {
+            "deck_id": deck_id,
+            "page_id": page_id,
+            "button_id": self.button_index,
+            "button_state_id": self.button_state_index,
+        }
+        for tab_index in range(ui.button_states.count()):
+            tab = ui.button_states.widget(tab_index)
+            if all(tab.property(name) == value for name, value in target.items()):
+                ui.button_states.setCurrentIndex(tab_index)
+                break
         ui.redraw_button(self.button_index)  # type: ignore [attr-defined]
 
 
@@ -126,6 +246,7 @@ class SetButtonTextCommand:
             deck_id = ui.device_list.itemData(self.deck_index)
         if self.page_index is None:
             self.page_index = api.get_page(deck_id)
+        api.check_button(deck_id, self.page_index, self.button_index)
         api.set_button_text(deck_id, self.page_index, self.button_index, self.button_text)
 
 
@@ -142,7 +263,24 @@ class SetButtonTextAlignmentCommand:
             deck_id = ui.device_list.itemData(self.deck_index)
         if self.page_index is None:
             self.page_index = api.get_page(deck_id)
+        api.check_button(deck_id, self.page_index, self.button_index)
         api.set_button_text_vertical_align(deck_id, self.page_index, self.button_index, self.button_text_alignment)
+
+
+class SetButtonTextHorizontalAlignmentCommand:
+    def __init__(self, cfg):
+        self.deck_index = cfg.get("deck")
+        self.page_index = cfg.get("page")
+        self.button_index = cfg["button"]
+        self.alignment = cfg["alignment"]
+        if self.alignment not in HORIZONTAL_ALIGNMENTS:
+            raise ValueError(f"alignment must be empty, left, center or right: {self.alignment!r}")
+
+    def execute(self, api: StreamDeckServer, ui):
+        deck_id = get_deck_id(ui, self.deck_index)
+        page = api.get_page(deck_id) if self.page_index is None else self.page_index
+        api.check_button(deck_id, page, self.button_index)
+        api.set_button_text_horizontal_align(deck_id, page, self.button_index, self.alignment)
 
 
 class SetButtonWriteCommand:
@@ -158,6 +296,7 @@ class SetButtonWriteCommand:
             deck_id = ui.device_list.itemData(self.deck_index)
         if self.page_index is None:
             self.page_index = api.get_page(deck_id)
+        api.check_button(deck_id, self.page_index, self.button_index)
         api.set_button_write(deck_id, self.page_index, self.button_index, self.button_write)
 
 
@@ -175,6 +314,7 @@ class SetButtonCmdCommand:
             deck_id = ui.device_list.itemData(self.deck_index)
         if self.page_index is None:
             self.page_index = api.get_page(deck_id)
+        api.check_button(deck_id, self.page_index, self.button_index)
         api.set_button_command(deck_id, self.page_index, self.button_index, self.button_cmd)
 
 
@@ -192,6 +332,7 @@ class SetButtonKeysCommand:
             deck_id = ui.device_list.itemData(self.deck_index)
         if self.page_index is None:
             self.page_index = api.get_page(deck_id)
+        api.check_button(deck_id, self.page_index, self.button_index)
         api.set_button_keys(deck_id, self.page_index, self.button_index, self.button_keys)
 
 
@@ -208,6 +349,7 @@ class SetButtonIconCommand:
             deck_id = ui.device_list.itemData(self.deck_index)
         if self.page_index is None:
             self.page_index = api.get_page(deck_id)
+        api.check_button(deck_id, self.page_index, self.button_index)
         api.set_button_icon(deck_id, self.page_index, self.button_index, self.icon_path)
 
 
@@ -223,6 +365,7 @@ class ClearButtonIconCommand:
             deck_id = ui.device_list.itemData(self.deck_index)
         if self.page_index is None:
             self.page_index = api.get_page(deck_id)
+        api.check_button(deck_id, self.page_index, self.button_index)
         api.set_button_icon(deck_id, self.page_index, self.button_index, "")
 
 
@@ -242,6 +385,7 @@ class SetButtonBackgroundColorCommand:
             deck_id = ui.device_list.itemData(self.deck_index)
         if self.page_index is None:
             self.page_index = api.get_page(deck_id)
+        api.check_button(deck_id, self.page_index, self.button_index)
         api.set_button_background_color(deck_id, self.page_index, self.button_index, self.button_background_color)
 
 
@@ -261,6 +405,7 @@ class SetButtonFontColorCommand:
             deck_id = ui.device_list.itemData(self.deck_index)
         if self.page_index is None:
             self.page_index = api.get_page(deck_id)
+        api.check_button(deck_id, self.page_index, self.button_index)
         api.set_button_font_color(deck_id, self.page_index, self.button_index, self.button_font_color)
 
 
@@ -282,6 +427,7 @@ class SetButtonFontSizeCommand:
             deck_id = ui.device_list.itemData(self.deck_index)
         if self.page_index is None:
             self.page_index = api.get_page(deck_id)
+        api.check_button(deck_id, self.page_index, self.button_index)
         api.set_button_font_size(deck_id, self.page_index, self.button_index, self.button_font_size)
 
 
@@ -292,6 +438,14 @@ def create_command(cfg: dict) -> tp.Optional[Command]:
         return SwitchPageCommand(cfg)
     elif cfg["command"] == "set_switch_page_action":
         return SetButtonSwitchPageActionCommand(cfg)
+    elif cfg["command"] == "set_buttons":
+        return SetButtonsCommand(cfg)
+    elif cfg["command"] == "get_button":
+        return GetButtonCommand(cfg)
+    elif cfg["command"] == "get_page":
+        return GetPageCommand(cfg)
+    elif cfg["command"] == "set_horizontal_alignment":
+        return SetButtonTextHorizontalAlignmentCommand(cfg)
     elif cfg["command"] == "set_brightness":
         return SetBrightnessCommand(cfg)
     elif cfg["command"] == "set_text":
@@ -317,3 +471,16 @@ def create_command(cfg: dict) -> tp.Optional[Command]:
     elif cfg["command"] == "set_font_size":
         return SetButtonFontSizeCommand(cfg)
     return None
+
+
+def run_command(cfg: tp.Any, api: StreamDeckServer, ui) -> dict:
+    """Creates and runs a command. Returns the values for the reply."""
+    if not isinstance(cfg, dict):
+        raise ValueError("the command must be a JSON object")
+    try:
+        command = create_command(cfg)
+    except KeyError as error:
+        raise ValueError(f"missing field {error}") from error
+    if command is None:
+        raise ValueError(f"unknown command {cfg['command']!r}")
+    return command.execute(api, ui) or {}
