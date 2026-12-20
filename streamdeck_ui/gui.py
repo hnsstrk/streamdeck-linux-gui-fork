@@ -14,6 +14,7 @@ from PySide6.QtGui import QAction, QDesktopServices, QDrag, QFont, QIcon, QPalet
 from PySide6.QtWidgets import (
     QApplication,
     QColorDialog,
+    QComboBox,
     QDialog,
     QFileDialog,
     QGridLayout,
@@ -29,6 +30,7 @@ from PySide6.QtWidgets import (
 )
 
 from streamdeck_ui.api import StreamDeckServer
+from streamdeck_ui.cli.commands import select_page_tab
 from streamdeck_ui.cli.server import CLIStreamDeckServer
 from streamdeck_ui.config import (
     APP_LOGO,
@@ -43,6 +45,7 @@ from streamdeck_ui.config import (
     do_config_file_migration,
 )
 from streamdeck_ui.display.text_filter import is_a_valid_text_filter_font
+from streamdeck_ui.model import PAGE_ACTION_BACK, PAGE_ACTION_NEXT, PAGE_ACTION_PREVIOUS
 from streamdeck_ui.modules.fonts import DEFAULT_FONT_FAMILY, FONTS_DICT, find_font_info
 from streamdeck_ui.modules.keyboard import KeyPressAutoComplete, keyboard_press_keys, keyboard_write
 from streamdeck_ui.modules.utils.timers import debounce
@@ -107,6 +110,29 @@ dimmer_options = {
     "5 Hours": 7200,
     "10 Hours": 36000,
 }
+
+
+page_action_options = {
+    "Go to page": "",
+    "Next page": PAGE_ACTION_NEXT,
+    "Previous page": PAGE_ACTION_PREVIOUS,
+    "Back": PAGE_ACTION_BACK,
+}
+
+
+class ButtonForm(Ui_ButtonForm):
+    """The generated button form with the selection of the page action added above the page number"""
+
+    def setupUi(self, button_form):  # noqa: N802 - Part of QT signature.
+        super().setupUi(button_form)
+        self.page_action = QComboBox(button_form)
+        self.page_action.setObjectName("page_action")
+        for label, action in page_action_options.items():
+            self.page_action.addItem(label, userData=action)
+        row, _role = self.formLayout.getWidgetPosition(self.switch_page)  # type: ignore [misc]
+        self.formLayout.insertRow(row, "Page action:", self.page_action)
+        QWidget.setTabOrder(self.keys, self.page_action)
+        QWidget.setTabOrder(self.page_action, self.switch_page)
 
 
 class DraggableButton(QToolButton):
@@ -190,6 +216,7 @@ def handle_keypress(ui, deck_id: str, key: int, state: bool) -> None:
         write = api.get_button_write(deck_id, page, key)
         brightness_change = api.get_button_change_brightness(deck_id, page, key)
         switch_page = api.get_button_switch_page(deck_id, page, key)
+        switch_page_action = api.get_button_switch_page_action(deck_id, page, key)
         switch_state = api.get_button_switch_state(deck_id, page, key)
 
         if command:
@@ -220,19 +247,13 @@ def handle_keypress(ui, deck_id: str, key: int, state: bool) -> None:
                 print(f"Could not change brightness: {error}")
                 show_tray_warning_message("Unable to change brightness.")
 
-        if switch_page:
-            switch_page_index = switch_page - 1
-            if switch_page_index in api.get_pages(deck_id):
-                api.set_page(deck_id, switch_page_index)
+        if switch_page or switch_page_action:
+            try:
+                new_page = api.switch_page(deck_id, switch_page_action, switch_page)
                 if _deck() == deck_id:
-                    for page in range(ui.pages.count()):
-                        if ui.pages.widget(page).property("page_id") == switch_page_index:
-                            ui.pages.setCurrentIndex(page)
-                            break
-            else:
-                show_tray_warning_message(
-                    f"Unable to perform switch page, the page {switch_page} does not exist in your current settings"  # noqa: E713
-                )
+                    select_page_tab(ui, new_page)
+            except ValueError as error:
+                show_tray_warning_message(f"Unable to perform switch page, {error}")
 
         if switch_state:
             switch_state_index = switch_state - 1
@@ -299,7 +320,11 @@ def handle_change_page() -> None:
     deck_id = _deck()
     page_id = _page()
     if deck_id is not None and page_id is not None:
+        # The tab also follows page switches which were already done by a button or a command
+        selected_by_user = api.get_page(deck_id) != page_id
         api.set_page(deck_id, page_id)
+        if selected_by_user:
+            api.forget_page_origins(deck_id)
         redraw_buttons()
         api.reset_dimmer(deck_id)
     build_button_state_pages()
@@ -370,6 +395,8 @@ def handle_delete_page() -> None:
     main_window.ui.pages.setCurrentIndex(tab_index_to_move)
     api.remove_page(deck_id, page_id)
     main_window.ui.pages.removeTab(tab_index_to_remove)
+    # the page numbers on the buttons may have changed
+    redraw_buttons()
     if main_window.ui.pages.count() == 1:
         main_window.ui.remove_page.setEnabled(False)
 
@@ -578,7 +605,7 @@ def build_button_state_form(tab) -> None:
 
     tab.button_form = base_widget
 
-    tab_ui = Ui_ButtonForm()
+    tab_ui = ButtonForm()
     tab_ui.setupUi(base_widget)
 
     deck_id = _deck()
@@ -607,6 +634,8 @@ def build_button_state_form(tab) -> None:
     tab_ui.background_color.setPalette(QPalette(button_state.background_color or DEFAULT_BACKGROUND_COLOR))
     tab_ui.change_brightness.setValue(button_state.brightness_change)
     tab_ui.switch_page.setValue(button_state.switch_page)
+    tab_ui.page_action.setCurrentIndex(tab_ui.page_action.findData(button_state.switch_page_action))
+    enable_switch_page(tab_ui)
     tab_ui.switch_state.setValue(button_state.switch_state)
 
     font_family, font_style = find_font_info(button_state.font or DEFAULT_FONT_FALLBACK_PATH)
@@ -629,6 +658,7 @@ def build_button_state_form(tab) -> None:
     tab_ui.text_font_style.currentTextChanged.connect(lambda: update_button_attribute_font(tab_ui, "style"))
     tab_ui.text_color.clicked.connect(partial(show_button_state_font_color_dialog, tab_ui))
     tab_ui.background_color.clicked.connect(partial(show_button_state_background_color_dialog, tab_ui))
+    tab_ui.page_action.currentIndexChanged.connect(lambda: update_page_action(tab_ui))
     tab_ui.switch_page.valueChanged.connect(partial(update_button_attribute, "switch_page"))
     tab_ui.switch_state.valueChanged.connect(partial(update_button_attribute, "switch_state"))
     tab_ui.add_image.clicked.connect(partial(show_button_state_image_dialog))
@@ -637,7 +667,20 @@ def build_button_state_form(tab) -> None:
     tab_ui.text_v_align.clicked.connect(partial(update_align_text_vertical))
 
 
-def enable_button_configuration(ui: Ui_ButtonForm, enabled: bool):
+def enable_switch_page(ui: ButtonForm) -> None:
+    """The page number is not used for the next and previous page, but it stays saved"""
+    ui.switch_page.setEnabled(ui.page_action.currentData() in ("", PAGE_ACTION_BACK))
+
+
+def update_page_action(ui: ButtonForm) -> None:
+    """Updates how the button switches the page"""
+    enable_switch_page(ui)
+    if update_button_attribute("switch_page_action", ui.page_action.currentData()):
+        # the page numbers on other buttons may have changed
+        redraw_buttons()
+
+
+def enable_button_configuration(ui: ButtonForm, enabled: bool):
     ui.text.setEnabled(enabled)
     ui.command.setEnabled(enabled)
     ui.keys.setEnabled(enabled)
@@ -646,6 +689,7 @@ def enable_button_configuration(ui: Ui_ButtonForm, enabled: bool):
     ui.text_font_size.setEnabled(enabled)
     ui.write.setEnabled(enabled)
     ui.change_brightness.setEnabled(enabled)
+    ui.page_action.setEnabled(enabled)
     ui.switch_page.setEnabled(enabled)
     ui.switch_state.setEnabled(enabled)
     ui.add_image.setEnabled(enabled)

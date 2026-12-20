@@ -1,6 +1,11 @@
 from dataclasses import dataclass, field
 from typing import Dict
 
+PAGE_ACTION_NEXT = "next"
+PAGE_ACTION_PREVIOUS = "previous"
+PAGE_ACTION_BACK = "back"
+PAGE_ACTIONS = (PAGE_ACTION_NEXT, PAGE_ACTION_PREVIOUS, PAGE_ACTION_BACK)
+
 
 @dataclass
 class ButtonState:
@@ -16,6 +21,8 @@ class ButtonState:
     """Command to execute, actionable by the button"""
     switch_page: int = 0
     """Page to switch, actionable by the button"""
+    switch_page_action: str = ""
+    """How to switch the page: next, previous, back or empty to go to switch_page"""
     switch_state: int = 0
     """Button state to switch, actionable by the button"""
     brightness_change: int = 0

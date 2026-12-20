@@ -120,3 +120,30 @@ def test_client_rejects_incomplete_or_invalid_input(monkeypatch, capsys, args, e
 
     assert error in capsys.readouterr().out
     write_json.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "args, expected",
+    [
+        (["-a", "NEXT_PAGE"], {"command": "next_page", "deck": None}),
+        (["-a", "previous_page", "-d", "1"], {"command": "previous_page", "deck": 1}),
+        (["-a", "BACK"], {"command": "back", "deck": None}),
+        (
+            ["-a", "SET_SWITCH_PAGE_ACTION", "-b", "2", "--page-action", "next"],
+            {"command": "set_switch_page_action", "deck": None, "page": None, "button": 2, "action": "next"},
+        ),
+        (
+            ["-a", "SET_SWITCH_PAGE_ACTION", "-p", "1", "-b", "2", "--page-action", "goto"],
+            {"command": "set_switch_page_action", "deck": None, "page": 1, "button": 2, "action": ""},
+        ),
+    ],
+)
+def test_client_sends_page_commands(monkeypatch, args, expected):
+    write_json = MagicMock()
+    monkeypatch.setattr(server.socket, "socket", MagicMock())
+    monkeypatch.setattr(server, "write_json", write_json)
+    monkeypatch.setattr(server.sys, "argv", ["streamdeckc", *args])
+
+    server.execute()
+
+    assert write_json.call_args.args[1] == expected

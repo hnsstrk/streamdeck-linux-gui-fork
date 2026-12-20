@@ -29,7 +29,14 @@ from streamdeck_ui.display.filter import Filter
 from streamdeck_ui.display.image_filter import ImageFilter
 from streamdeck_ui.display.text_filter import TextFilter
 from streamdeck_ui.logger import logger
-from streamdeck_ui.model import ButtonMultiState, ButtonState, DeckState
+from streamdeck_ui.model import (
+    PAGE_ACTION_BACK,
+    PAGE_ACTION_NEXT,
+    PAGE_ACTIONS,
+    ButtonMultiState,
+    ButtonState,
+    DeckState,
+)
 from streamdeck_ui.stream_deck_monitor import StreamDeckMonitor
 
 
@@ -95,6 +102,11 @@ class StreamDeckServer:
         # plug events and key signals?
         self.streamdeck_keys = KeySignalEmitter()
         self.plugevents = StreamDeckSignalEmitter()
+
+        self._page_origins: Dict[str, List[int]] = {}
+        "Pages to go back to, by serial number. Only kept in memory"
+        self._page_numbers: Dict[str, Dict[int, Tuple[int, int]]] = {}
+        "Values of the {page} and {pages} placeholders at the last rendering, by serial number and page"
 
     def stop_dimmer(self, serial_number: str) -> None:
         """Stops the dimmer for the given Stream Deck
@@ -179,6 +191,7 @@ class StreamDeckServer:
 
     def open_config(self, config_file: str):
         self.state = read_state_from_config(config_file)
+        self._page_origins.clear()
 
     def import_config(self, config_file: str) -> None:
         self.stop()
@@ -256,6 +269,7 @@ class StreamDeckServer:
             serial_number, new_page_index, self.decks_by_serial[serial_number].key_count()
         )
         self.display_handlers[serial_number].initialize_page(new_page_index)
+        self._update_page_numbers(serial_number)
         self.display_handlers[serial_number].synchronize()
 
         return new_page_index
@@ -284,6 +298,11 @@ class StreamDeckServer:
 
         del self.state[serial_number].buttons[page]
         self.display_handlers[serial_number].remove_page(page)
+        self._page_origins[serial_number] = [
+            origin for origin in self._page_origins.get(serial_number, []) if origin != page
+        ]
+        if self._update_page_numbers(serial_number):
+            self.display_handlers[serial_number].synchronize()
 
     def _on_steam_deck_detached(self, deck_id: str):
         serial_number = self.decks_map_id_to_serial.get(deck_id, None)
@@ -368,6 +387,8 @@ class StreamDeckServer:
         if len(self.get_button_states(serial_number, page, button)) == 1:
             return
         del self._button_multi_state(serial_number, page, button).states[state]
+        if self._update_page_numbers(serial_number):
+            self.display_handlers[serial_number].synchronize()
 
     def set_button_state(self, serial_number: str, page: int, button: int, state: int) -> None:
         """Sets the state of a button"""
@@ -535,6 +556,21 @@ class StreamDeckServer:
         """Returns the page switch set for the specified button. 0 implies no page switch."""
         return self._button_state(serial_number, page, button).switch_page
 
+    def set_button_switch_page_action(self, serial_number: str, page: int, button: int, action: str) -> None:
+        """Sets how the button switches the page. Values are next, previous, back or empty to go to the page
+        set by set_button_switch_page"""
+        if action and action not in PAGE_ACTIONS:
+            raise ValueError(f"page action must be empty or one of {', '.join(PAGE_ACTIONS)}: {action!r}")
+        if self.get_button_switch_page_action(serial_number, page, button) != action:
+            self._button_state(serial_number, page, button).switch_page_action = action
+            self._save_state()
+            if self._update_page_numbers(serial_number):
+                self.display_handlers[serial_number].synchronize()
+
+    def get_button_switch_page_action(self, serial_number: str, page: int, button: int) -> str:
+        """Returns how the button switches the page. Empty implies to go to the page of get_button_switch_page."""
+        return self._button_state(serial_number, page, button).switch_page_action
+
     def set_button_keys(self, serial_number: str, page: int, button: int, keys: str) -> None:
         """Sets the keys associated with the button"""
         if self.get_button_keys(serial_number, page, button) != keys:
@@ -621,11 +657,82 @@ class StreamDeckServer:
         """Gets the current page shown on the stream deck"""
         return self.state[serial_number].page
 
+    def get_page_cycle(self, serial_number: str) -> List[int]:
+        """Returns the pages which next and previous switch between. These are the pages with a button, in any
+        of its states, that switches to the next or previous page."""
+        return sorted(
+            page
+            for page, buttons in self.state[serial_number].buttons.items()
+            if any(
+                state.switch_page_action and state.switch_page_action != PAGE_ACTION_BACK
+                for button in buttons.values()
+                for state in button.states.values()
+            )
+        )
+
+    def switch_page(self, serial_number: str, action: str, switch_page: int = 0) -> int:
+        """Switches the page the way a button does and returns the new page.
+
+        :param serial_number: The Stream Deck serial number
+        :type serial_number: str
+        :param action: next, previous, back or empty to go to switch_page
+        :type action: str
+        :param switch_page: The page number, starting at 1. With back, it is used if there is no page to go back to.
+        :type switch_page: int
+        """
+        if not action:
+            if switch_page - 1 not in self.get_pages(serial_number):
+                raise ValueError(f"the page {switch_page} does not exist in your current settings")
+            self.set_page(serial_number, switch_page - 1)
+        elif action == PAGE_ACTION_BACK:
+            self._go_back(serial_number, switch_page - 1)
+        else:
+            cycle = self.get_page_cycle(serial_number)
+            if not cycle:
+                raise ValueError("there is no page with a next or previous button")
+            page = self.get_page(serial_number)
+            if action == PAGE_ACTION_NEXT:
+                target = next((other for other in cycle if other > page), cycle[0])
+            else:
+                target = next((other for other in reversed(cycle) if other < page), cycle[-1])
+            self.set_page(serial_number, target)
+        return self.get_page(serial_number)
+
+    def _go_back(self, serial_number: str, fallback_page: int) -> None:
+        origins = self._page_origins.get(serial_number)
+        if origins:
+            self.set_page(serial_number, origins[-1])
+            return
+
+        if fallback_page not in self.state[serial_number].buttons:
+            cycle = self.get_page_cycle(serial_number)
+            if not cycle:
+                raise ValueError("there is no page to go back to")
+            fallback_page = cycle[0]
+        self.set_page(serial_number, fallback_page)
+        self.forget_page_origins(serial_number)
+
+    def _remember_page_origin(self, serial_number: str, new_page: int) -> None:
+        """Remembers the current page before switching to a page outside of the page cycle"""
+        origins = self._page_origins.setdefault(serial_number, [])
+        if new_page in self.get_page_cycle(serial_number):
+            origins.clear()
+        elif new_page in origins:
+            # returning to a page that is already open, don't build a loop
+            del origins[origins.index(new_page) :]
+        else:
+            origins.append(self.get_page(serial_number))
+
+    def forget_page_origins(self, serial_number: str) -> None:
+        """Forgets the pages to go back to"""
+        self._page_origins.pop(serial_number, None)
+
     def set_page(self, serial_number: str, page: int) -> None:
         """Sets the current page shown on the stream deck"""
         if self.get_page(serial_number) != page:
             if page not in self.get_pages(serial_number):
                 return
+            self._remember_page_origin(serial_number, page)
             self.state[serial_number].page = page
             self._save_state()
 
@@ -653,12 +760,40 @@ class StreamDeckServer:
         )
         display_handler.set_page(self.get_page(serial_number))
         self.display_handlers[serial_number] = display_handler
+        self._page_numbers[serial_number] = self._calculate_page_numbers(serial_number)
 
         for page, buttons in self.state[serial_number].buttons.items():
             for button in buttons:
                 self._update_button_filters(serial_number, page, button)
 
         display_handler.start()
+
+    def _calculate_page_numbers(self, serial_number: str) -> Dict[int, Tuple[int, int]]:
+        """Returns the number and the count to show on each page. Pages in the page cycle count the cycle, all
+        others count all pages."""
+        pages = sorted(self.state[serial_number].buttons)
+        cycle = self.get_page_cycle(serial_number)
+        return {
+            page: (counted.index(page) + 1, len(counted))
+            for page in pages
+            for counted in [cycle if page in cycle else pages]
+        }
+
+    def _update_page_numbers(self, serial_number: str) -> bool:
+        """Renders the buttons with page placeholders again if their numbers changed. Returns True if there were any."""
+        old_numbers = self._page_numbers.get(serial_number, {})
+        numbers = self._calculate_page_numbers(serial_number)
+        self._page_numbers[serial_number] = numbers
+        updated = False
+        for page, buttons in self.state[serial_number].buttons.items():
+            if numbers[page] == old_numbers.get(page):
+                continue
+            for button in buttons:
+                text = self._button_state(serial_number, page, button).text
+                if "{page}" in text or "{pages}" in text:
+                    self._update_button_filters(serial_number, page, button)
+                    updated = True
+        return updated
 
     def _update_button_filters(self, serial_number: str, page: int, button: int):
         """Sets the filters for a given button. Any previous filters are replaced.
@@ -681,6 +816,10 @@ class StreamDeckServer:
             filters.append(ImageFilter(button_settings.icon))
 
         if button_settings.text:
+            text = button_settings.text
+            if "{page}" in text or "{pages}" in text:
+                number, count = self._calculate_page_numbers(serial_number)[page]
+                text = text.replace("{page}", str(number)).replace("{pages}", str(count))
             font_size = button_settings.font_size or DEFAULT_FONT_SIZE
             font_color = button_settings.font_color or DEFAULT_FONT_COLOR
             font = button_settings.font or DEFAULT_FONT
@@ -690,7 +829,7 @@ class StreamDeckServer:
             # add fallback font logic
             filters.append(
                 TextFilter(
-                    button_settings.text,
+                    text,
                     font,
                     font_size,
                     font_color,

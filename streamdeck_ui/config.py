@@ -4,7 +4,7 @@ import json
 import os
 from typing import Dict
 
-from streamdeck_ui.model import ButtonMultiState, ButtonState, DeckState, DeckStateV1
+from streamdeck_ui.model import PAGE_ACTIONS, ButtonMultiState, ButtonState, DeckState, DeckStateV1
 
 PROJECT_PATH = os.path.dirname(os.path.abspath(__file__))
 APP_NAME = "StreamDeck UI"
@@ -172,6 +172,7 @@ def _to_deck_states_v1(state: dict) -> Dict[str, DeckStateV1]:
 
 def _to_button_state(button: dict) -> ButtonState:
     """Convert a dict to a ButtonState object"""
+    switch_page_action = button.get("switch_page_action", "")
     return ButtonState(
         text=button.get("text", ""),
         icon=button.get("icon", ""),
@@ -179,6 +180,7 @@ def _to_button_state(button: dict) -> ButtonState:
         write=button.get("write", ""),
         command=button.get("command", ""),
         switch_page=button.get("switch_page", 0),
+        switch_page_action=switch_page_action if switch_page_action in PAGE_ACTIONS else "",
         switch_state=button.get("switch_state", 0),
         brightness_change=button.get("brightness_change", 0),
         text_vertical_align=button.get("text_vertical_align", ""),
@@ -227,6 +229,8 @@ def _to_button_config(button: ButtonState) -> dict:
         "command": button.command,
         "brightness_change": button.brightness_change,
         "switch_page": button.switch_page,
+        # optional, so files without page actions stay the same as those of the original project
+        **({"switch_page_action": button.switch_page_action} if button.switch_page_action else {}),
         "switch_state": button.switch_state,
         "text_vertical_align": button.text_vertical_align,
         "text_horizontal_align": button.text_horizontal_align,

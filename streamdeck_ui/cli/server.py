@@ -7,7 +7,15 @@ import tempfile
 from threading import Event, Thread
 
 from streamdeck_ui.api import StreamDeckServer
-from streamdeck_ui.cli.commands import MAX_FONT_SIZE, MIN_FONT_SIZE, create_command, is_valid_color, is_valid_font_size
+from streamdeck_ui.cli.commands import (
+    MAX_FONT_SIZE,
+    MIN_FONT_SIZE,
+    SwitchPageCommand,
+    create_command,
+    is_valid_color,
+    is_valid_font_size,
+)
+from streamdeck_ui.model import PAGE_ACTIONS
 
 
 def read_json(sock: socket.socket) -> dict:
@@ -106,7 +114,7 @@ def execute():
         dest="action",
         help="the action to be performed. valid options (case-insensitive): "
         + "SET_PAGE, SET_BRIGHTNESS, SET_TEXT, SET_ALIGNMENT, SET_CMD, SET_KEYS, SET_WRITE, SET_ICON, CLEAR_ICON, SET_STATE, "
-        + "SET_BACKGROUND_COLOR, SET_FONT_COLOR, SET_FONT_SIZE",
+        + "SET_BACKGROUND_COLOR, SET_FONT_COLOR, SET_FONT_SIZE, NEXT_PAGE, PREVIOUS_PAGE, BACK, SET_SWITCH_PAGE_ACTION",
         metavar="NAME",
     )
 
@@ -177,6 +185,15 @@ def execute():
         type="int",
         dest="button_font_size",
         help=f"font size to set, {MIN_FONT_SIZE}-{MAX_FONT_SIZE}. used with SET_FONT_SIZE",
+        metavar="VALUE",
+    )
+    parser.add_option(
+        "--page-action",
+        type="choice",
+        choices=["goto", *PAGE_ACTIONS],
+        dest="page_action",
+        help="how the button switches the page. used with SET_SWITCH_PAGE_ACTION. "
+        + "valid values: goto (the page set in the button), next, previous, back",
         metavar="VALUE",
     )
 
@@ -341,6 +358,22 @@ def execute():
                 "page": options.page_index,
                 "button": options.button_index,
                 "size": options.button_font_size,
+            }
+        elif action_name in SwitchPageCommand.ACTIONS:
+            data = {"command": action_name, "deck": options.deck_index}
+        elif action_name == "set_switch_page_action":
+            if options.page_action is None:
+                print("error: --page-action not set...")
+                return
+            if options.button_index is None:
+                print("error: --button not set...")
+                return
+            data = {
+                "command": "set_switch_page_action",
+                "deck": options.deck_index,
+                "page": options.page_index,
+                "button": options.button_index,
+                "action": "" if options.page_action == "goto" else options.page_action,
             }
 
     if data is not None:

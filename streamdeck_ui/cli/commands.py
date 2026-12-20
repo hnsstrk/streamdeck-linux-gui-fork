@@ -2,6 +2,7 @@ import re
 import typing as tp
 
 from streamdeck_ui.api import StreamDeckServer
+from streamdeck_ui.model import PAGE_ACTION_BACK, PAGE_ACTION_NEXT, PAGE_ACTION_PREVIOUS
 from streamdeck_ui.ui_main import Ui_MainWindow
 
 MIN_FONT_SIZE = 6
@@ -21,6 +22,22 @@ class Command(tp.Protocol):
         pass
 
 
+def select_page_tab(ui, page: int) -> None:
+    """Selects the tab of a page. Tab positions and page numbers differ if pages were removed."""
+    for tab_index in range(ui.pages.count()):
+        if ui.pages.widget(tab_index).property("page_id") == page:
+            ui.pages.setCurrentIndex(tab_index)
+            break
+
+
+def get_deck_id(ui, deck_index: tp.Optional[int]) -> str:
+    """Returns the serial number of a deck, or of the selected deck if there is no index"""
+    deck_id = ui.device_list.itemData(ui.device_list.currentIndex() if deck_index is None else deck_index)
+    if deck_id is None:
+        raise ValueError("no Stream Deck attached" if deck_index is None else f"the deck {deck_index} does not exist")
+    return deck_id
+
+
 class SetPageCommand:
     def __init__(self, cfg):
         self.deck_index = cfg["deck"]
@@ -35,7 +52,34 @@ class SetPageCommand:
             return
         api.set_page(deck_id, self.page_index)
         if deck_id == selected_deck_id:
-            ui.pages.setCurrentIndex(self.page_index)
+            select_page_tab(ui, self.page_index)
+
+
+class SwitchPageCommand:
+    ACTIONS = {"next_page": PAGE_ACTION_NEXT, "previous_page": PAGE_ACTION_PREVIOUS, "back": PAGE_ACTION_BACK}
+
+    def __init__(self, cfg):
+        self.deck_index = cfg.get("deck")
+        self.action = self.ACTIONS[cfg["command"]]
+
+    def execute(self, api: StreamDeckServer, ui):
+        deck_id = get_deck_id(ui, self.deck_index)
+        page = api.switch_page(deck_id, self.action)
+        if deck_id == get_deck_id(ui, None):
+            select_page_tab(ui, page)
+
+
+class SetButtonSwitchPageActionCommand:
+    def __init__(self, cfg):
+        self.deck_index = cfg.get("deck")
+        self.page_index = cfg.get("page")
+        self.button_index = cfg["button"]
+        self.action = cfg["action"]
+
+    def execute(self, api: StreamDeckServer, ui):
+        deck_id = get_deck_id(ui, self.deck_index)
+        page = api.get_page(deck_id) if self.page_index is None else self.page_index
+        api.set_button_switch_page_action(deck_id, page, self.button_index, self.action)
 
 
 class SetButtonStateCommand:
@@ -244,6 +288,10 @@ class SetButtonFontSizeCommand:
 def create_command(cfg: dict) -> tp.Optional[Command]:
     if cfg["command"] == "set_page":
         return SetPageCommand(cfg)
+    elif cfg["command"] in SwitchPageCommand.ACTIONS:
+        return SwitchPageCommand(cfg)
+    elif cfg["command"] == "set_switch_page_action":
+        return SetButtonSwitchPageActionCommand(cfg)
     elif cfg["command"] == "set_brightness":
         return SetBrightnessCommand(cfg)
     elif cfg["command"] == "set_text":
