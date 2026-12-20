@@ -78,3 +78,45 @@ def test_server_exits_when_socket_cannot_be_bound(tmp_path, monkeypatch, user_um
     assert not cli_server.cli_thread.is_alive()
     assert _current_umask() == user_umask
     cli_server.sock.close()
+
+
+@pytest.mark.parametrize(
+    "args, expected",
+    [
+        (["-a", "SET_BACKGROUND_COLOR", "--color", "#cc0000"], {"command": "set_background_color", "color": "#cc0000"}),
+        (["-a", "SET_FONT_COLOR", "--color", "#ffff00"], {"command": "set_font_color", "color": "#ffff00"}),
+        (["-a", "SET_FONT_SIZE", "--size", "18"], {"command": "set_font_size", "size": 18}),
+    ],
+)
+def test_client_sends_color_and_font_size(monkeypatch, args, expected):
+    write_json = MagicMock()
+    monkeypatch.setattr(server.socket, "socket", MagicMock())
+    monkeypatch.setattr(server, "write_json", write_json)
+    monkeypatch.setattr(server.sys, "argv", ["streamdeckc", "-p", "1", "-b", "2", *args])
+
+    server.execute()
+
+    assert write_json.call_args.args[1] == {"deck": None, "page": 1, "button": 2, **expected}
+
+
+@pytest.mark.parametrize(
+    "args, error",
+    [
+        (["-a", "SET_BACKGROUND_COLOR", "-b", "2"], "--color not set"),
+        (["-a", "SET_FONT_COLOR", "-b", "2", "--color", "red"], "--color must be"),
+        (["-a", "SET_FONT_COLOR", "--color", "#ffff00"], "--button not set"),
+        (["-a", "SET_FONT_SIZE", "-b", "2"], "--size not set"),
+        (["-a", "SET_FONT_SIZE", "-b", "2", "--size", "73"], "--size must be"),
+        (["-a", "SET_FONT_SIZE", "--size", "18"], "--button not set"),
+    ],
+)
+def test_client_rejects_incomplete_or_invalid_input(monkeypatch, capsys, args, error):
+    write_json = MagicMock()
+    monkeypatch.setattr(server.socket, "socket", MagicMock())
+    monkeypatch.setattr(server, "write_json", write_json)
+    monkeypatch.setattr(server.sys, "argv", ["streamdeckc", *args])
+
+    server.execute()
+
+    assert error in capsys.readouterr().out
+    write_json.assert_not_called()

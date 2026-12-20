@@ -1,7 +1,19 @@
+import re
 import typing as tp
 
 from streamdeck_ui.api import StreamDeckServer
 from streamdeck_ui.ui_main import Ui_MainWindow
+
+MIN_FONT_SIZE = 6
+MAX_FONT_SIZE = 72
+
+
+def is_valid_color(color: tp.Any) -> bool:
+    return isinstance(color, str) and re.fullmatch(r"#[0-9a-fA-F]{6}", color) is not None
+
+
+def is_valid_font_size(size: tp.Any) -> bool:
+    return isinstance(size, int) and MIN_FONT_SIZE <= size <= MAX_FONT_SIZE
 
 
 class Command(tp.Protocol):
@@ -170,6 +182,65 @@ class ClearButtonIconCommand:
         api.set_button_icon(deck_id, self.page_index, self.button_index, "")
 
 
+class SetButtonBackgroundColorCommand:
+    def __init__(self, cfg):
+        self.deck_index = cfg["deck"]
+        self.page_index = cfg["page"]
+        self.button_index = cfg["button"]
+        self.button_background_color = cfg["color"]
+        # the api saves the value before it is rendered, so reject invalid values here
+        if not is_valid_color(self.button_background_color):
+            raise ValueError(f"color must be in the format #rrggbb: {self.button_background_color!r}")
+
+    def execute(self, api: StreamDeckServer, ui):
+        deck_id = ui.device_list.itemData(ui.device_list.currentIndex())
+        if self.deck_index is not None and ui.device_list.itemData(self.deck_index) is not None:
+            deck_id = ui.device_list.itemData(self.deck_index)
+        if self.page_index is None:
+            self.page_index = api.get_page(deck_id)
+        api.set_button_background_color(deck_id, self.page_index, self.button_index, self.button_background_color)
+
+
+class SetButtonFontColorCommand:
+    def __init__(self, cfg):
+        self.deck_index = cfg["deck"]
+        self.page_index = cfg["page"]
+        self.button_index = cfg["button"]
+        self.button_font_color = cfg["color"]
+        # the api saves the value before it is rendered, so reject invalid values here
+        if not is_valid_color(self.button_font_color):
+            raise ValueError(f"color must be in the format #rrggbb: {self.button_font_color!r}")
+
+    def execute(self, api: StreamDeckServer, ui):
+        deck_id = ui.device_list.itemData(ui.device_list.currentIndex())
+        if self.deck_index is not None and ui.device_list.itemData(self.deck_index) is not None:
+            deck_id = ui.device_list.itemData(self.deck_index)
+        if self.page_index is None:
+            self.page_index = api.get_page(deck_id)
+        api.set_button_font_color(deck_id, self.page_index, self.button_index, self.button_font_color)
+
+
+class SetButtonFontSizeCommand:
+    def __init__(self, cfg):
+        self.deck_index = cfg["deck"]
+        self.page_index = cfg["page"]
+        self.button_index = cfg["button"]
+        self.button_font_size = cfg["size"]
+        # the api saves the value before it is rendered, so reject invalid values here
+        if not is_valid_font_size(self.button_font_size):
+            raise ValueError(
+                f"font size must be an integer from {MIN_FONT_SIZE} to {MAX_FONT_SIZE}: {self.button_font_size!r}"
+            )
+
+    def execute(self, api: StreamDeckServer, ui):
+        deck_id = ui.device_list.itemData(ui.device_list.currentIndex())
+        if self.deck_index is not None and ui.device_list.itemData(self.deck_index) is not None:
+            deck_id = ui.device_list.itemData(self.deck_index)
+        if self.page_index is None:
+            self.page_index = api.get_page(deck_id)
+        api.set_button_font_size(deck_id, self.page_index, self.button_index, self.button_font_size)
+
+
 def create_command(cfg: dict) -> tp.Optional[Command]:
     if cfg["command"] == "set_page":
         return SetPageCommand(cfg)
@@ -191,4 +262,10 @@ def create_command(cfg: dict) -> tp.Optional[Command]:
         return ClearButtonIconCommand(cfg)
     elif cfg["command"] == "set_state":
         return SetButtonStateCommand(cfg)
+    elif cfg["command"] == "set_background_color":
+        return SetButtonBackgroundColorCommand(cfg)
+    elif cfg["command"] == "set_font_color":
+        return SetButtonFontColorCommand(cfg)
+    elif cfg["command"] == "set_font_size":
+        return SetButtonFontSizeCommand(cfg)
     return None

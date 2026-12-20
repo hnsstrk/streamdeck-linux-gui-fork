@@ -1,5 +1,7 @@
 from unittest.mock import MagicMock
 
+import pytest
+
 from streamdeck_ui.cli import commands
 
 
@@ -272,6 +274,108 @@ def test_set_state():
     cmd.execute(api, ui)
 
     api.set_button_state.assert_called_once_with(deck_id, 0, 0, 0)
+
+
+def test_set_background_color():
+    cfg = {
+        "command": "set_background_color",
+        "deck": 0,
+        "page": 0,
+        "button": 0,
+        "color": "#cc0000",
+    }
+    cmd = commands.create_command(cfg)
+
+    assert isinstance(cmd, commands.SetButtonBackgroundColorCommand)
+    assert cmd.deck_index == 0
+    assert cmd.page_index == 0
+    assert cmd.button_index == 0
+    assert cmd.button_background_color == "#cc0000"
+
+    api = MagicMock()
+    ui = MagicMock()
+
+    deck_id = ui.device_list.itemData(cmd.deck_index)
+
+    cmd.execute(api, ui)
+
+    api.set_button_background_color.assert_called_once_with(deck_id, 0, 0, "#cc0000")
+
+
+def test_set_font_color():
+    cfg = {
+        "command": "set_font_color",
+        "deck": 0,
+        "page": 0,
+        "button": 0,
+        "color": "#ffFF00",
+    }
+    cmd = commands.create_command(cfg)
+
+    assert isinstance(cmd, commands.SetButtonFontColorCommand)
+    assert cmd.deck_index == 0
+    assert cmd.page_index == 0
+    assert cmd.button_index == 0
+    assert cmd.button_font_color == "#ffFF00"
+
+    api = MagicMock()
+    ui = MagicMock()
+
+    deck_id = ui.device_list.itemData(cmd.deck_index)
+
+    cmd.execute(api, ui)
+
+    api.set_button_font_color.assert_called_once_with(deck_id, 0, 0, "#ffFF00")
+
+
+def test_set_font_size():
+    cfg = {
+        "command": "set_font_size",
+        "deck": 0,
+        "page": 0,
+        "button": 0,
+        "size": 18,
+    }
+    cmd = commands.create_command(cfg)
+
+    assert isinstance(cmd, commands.SetButtonFontSizeCommand)
+    assert cmd.deck_index == 0
+    assert cmd.page_index == 0
+    assert cmd.button_index == 0
+    assert cmd.button_font_size == 18
+
+    api = MagicMock()
+    ui = MagicMock()
+
+    deck_id = ui.device_list.itemData(cmd.deck_index)
+
+    cmd.execute(api, ui)
+
+    api.set_button_font_size.assert_called_once_with(deck_id, 0, 0, 18)
+
+
+@pytest.mark.parametrize("command", ["set_background_color", "set_font_color"])
+@pytest.mark.parametrize("color", ["", "red", "#fff", "cc0000", "#cc00gg", "#cc0000\n", "#cc0000ff", 0, None])
+def test_invalid_color_is_rejected(command, color):
+    cfg = {"command": command, "deck": 0, "page": 0, "button": 0, "color": color}
+
+    with pytest.raises(ValueError):
+        commands.create_command(cfg)
+
+
+@pytest.mark.parametrize("size", [-1, 0, True, 5, 73, 18.0, "18", None])
+def test_invalid_font_size_is_rejected(size):
+    cfg = {"command": "set_font_size", "deck": 0, "page": 0, "button": 0, "size": size}
+
+    with pytest.raises(ValueError):
+        commands.create_command(cfg)
+
+
+@pytest.mark.parametrize("size", [6, 72])
+def test_font_size_limits_are_accepted(size):
+    cfg = {"command": "set_font_size", "deck": 0, "page": 0, "button": 0, "size": size}
+
+    assert commands.create_command(cfg).button_font_size == size
 
 
 def test_unknown_command():

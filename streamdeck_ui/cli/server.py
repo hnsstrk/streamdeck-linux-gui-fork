@@ -7,7 +7,7 @@ import tempfile
 from threading import Event, Thread
 
 from streamdeck_ui.api import StreamDeckServer
-from streamdeck_ui.cli.commands import create_command
+from streamdeck_ui.cli.commands import MAX_FONT_SIZE, MIN_FONT_SIZE, create_command, is_valid_color, is_valid_font_size
 
 
 def read_json(sock: socket.socket) -> dict:
@@ -105,7 +105,8 @@ def execute():
         type="string",
         dest="action",
         help="the action to be performed. valid options (case-insensitive): "
-        + "SET_PAGE, SET_BRIGHTNESS, SET_TEXT, SET_ALIGNMENT, SET_CMD, SET_KEYS, SET_WRITE, SET_ICON, CLEAR_ICON, SET_STATE",
+        + "SET_PAGE, SET_BRIGHTNESS, SET_TEXT, SET_ALIGNMENT, SET_CMD, SET_KEYS, SET_WRITE, SET_ICON, CLEAR_ICON, SET_STATE, "
+        + "SET_BACKGROUND_COLOR, SET_FONT_COLOR, SET_FONT_SIZE",
         metavar="NAME",
     )
 
@@ -162,6 +163,20 @@ def execute():
         type="string",
         dest="button_text_alignment",
         help="button text alignment. used with SET_ALIGNMENT. valid values: top, middle-top, middle, middle-bottom, bottom",
+        metavar="VALUE",
+    )
+    parser.add_option(
+        "--color",
+        type="string",
+        dest="button_color",
+        help="color to set, in the format #rrggbb. used with SET_BACKGROUND_COLOR and SET_FONT_COLOR",
+        metavar="VALUE",
+    )
+    parser.add_option(
+        "--size",
+        type="int",
+        dest="button_font_size",
+        help=f"font size to set, {MIN_FONT_SIZE}-{MAX_FONT_SIZE}. used with SET_FONT_SIZE",
         metavar="VALUE",
     )
 
@@ -292,6 +307,40 @@ def execute():
                 "page": options.page_index,
                 "button": options.button_index,
                 "state": options.state_index,
+            }
+        elif action_name in ("set_background_color", "set_font_color"):
+            if options.button_color is None:
+                print("error: --color not set...")
+                return
+            if not is_valid_color(options.button_color):
+                print("error: --color must be in the format #rrggbb...")
+                return
+            if options.button_index is None:
+                print("error: --button not set...")
+                return
+            data = {
+                "command": action_name,
+                "deck": options.deck_index,
+                "page": options.page_index,
+                "button": options.button_index,
+                "color": options.button_color,
+            }
+        elif action_name == "set_font_size":
+            if options.button_font_size is None:
+                print("error: --size not set...")
+                return
+            if not is_valid_font_size(options.button_font_size):
+                print(f"error: --size must be from {MIN_FONT_SIZE} to {MAX_FONT_SIZE}...")
+                return
+            if options.button_index is None:
+                print("error: --button not set...")
+                return
+            data = {
+                "command": "set_font_size",
+                "deck": options.deck_index,
+                "page": options.page_index,
+                "button": options.button_index,
+                "size": options.button_font_size,
             }
 
     if data is not None:
