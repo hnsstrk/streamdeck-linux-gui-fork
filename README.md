@@ -55,7 +55,7 @@ These steps install this fork. PyPI, the AUR and distribution packages contain t
 3. Install the program and start it:
 
    ```bash
-   pipx install "git+https://github.com/hnsstrk/streamdeck-linux-gui-fork@v4.1.5+fork.4"
+   pipx install "git+https://github.com/hnsstrk/streamdeck-linux-gui-fork@v4.1.5+fork.5"
    streamdeck
    ```
 
@@ -267,6 +267,12 @@ with socket.socket(socket.AF_UNIX) as sock:
 ```
 
 Command names are lowercase here. For `set_buttons`, the list goes into the field `buttons`, for `move_buttons` into `moves`, for `copy_buttons` into `copies`, for `clear_buttons` into `buttons`, for `set_badges` into `badges` and for `set_marks` into `marks`. The options `undoable`, `toggle` and `force` are fields with `true`. `get_image` returns the PNG file in the field `image`, encoded with base64. `press_button` takes an optional `expected_command` and does nothing if the button has another command. The commands that already exist in the original, and those for colors and font size, also need the field `deck`, and `page` if they change a button. Both can be `null`.
+
+#### Views
+
+`show_view` covers the current page with finished pictures, for example to show the state of a program. No page is changed or saved. Each entry in `buttons` has the fields `button` and `image` (a PNG file, encoded with base64), and optionally `command` and `close`. With `"close": true`, a key press also closes the view. Buttons without an entry stay black and do nothing.
+
+The view closes with `hide_view`, on a page switch, or after `timeout` seconds (10 by default). To keep it open or to change it, send it again before that with `"renew": true`. Then only changed buttons are drawn, and a view that was closed on the Stream Deck stays closed; the reply says `"open": false`. These two commands only exist on the socket.
 
 ### Compatibility with the original
 

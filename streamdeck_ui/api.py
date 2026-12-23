@@ -27,10 +27,11 @@ from streamdeck_ui.config import (
 from streamdeck_ui.dimmer import Dimmer
 from streamdeck_ui.display.background_color_filter import BackgroundColorFilter
 from streamdeck_ui.display.badge_filter import BadgeFilter
-from streamdeck_ui.display.display_grid import DisplayGrid
+from streamdeck_ui.display.display_grid import VIEW_PAGE, DisplayGrid
 from streamdeck_ui.display.filter import Filter
 from streamdeck_ui.display.image_filter import ImageFilter
 from streamdeck_ui.display.mark_filter import MarkFilter
+from streamdeck_ui.display.picture_filter import PictureFilter
 from streamdeck_ui.display.text_filter import TextFilter
 from streamdeck_ui.logger import logger
 from streamdeck_ui.model import (
@@ -102,6 +103,23 @@ class UndoStep:
     """Pages which the change added"""
 
 
+@dataclass
+class ViewButton:
+    """A button of a view: a finished picture, and what a key press does"""
+
+    image: bytes
+    command: str = ""
+    close: bool = False
+    "Whether a key press closes the view"
+
+
+@dataclass
+class View:
+    buttons: Dict[int, ViewButton]
+    was_asleep: bool
+    timer: Optional[threading.Timer] = None
+
+
 class StreamDeckServer:
     """A StreamDeckServer represents the core server logic for interacting and
     managing multiple Stream Decks.
@@ -163,6 +181,11 @@ class StreamDeckServer:
         self._marks: Dict[str, Dict[Tuple[int, int], str]] = {}
         "Colors of the marks by serial number, page and button. Only kept in memory"
         self._undo_steps: Dict[str, List[UndoStep]] = {}
+
+        self._views: Dict[str, View] = {}
+        "Views by serial number. A view covers the current page until it is closed. Only kept in memory"
+        self._view_lock = threading.RLock()
+        "A view can also be closed by its timer, which runs in a thread"
 
     def stop_dimmer(self, serial_number: str) -> None:
         """Stops the dimmer for the given Stream Deck
@@ -366,9 +389,11 @@ class StreamDeckServer:
             self.plugevents.detached.emit(serial_number)
 
     def _cleanup(self, deck_id: str, serial_number: str):
-        display_grid = self.display_handlers[serial_number]
-        display_grid.stop()
-        del self.display_handlers[serial_number]
+        with self._view_lock:
+            self._forget_view(serial_number)
+            display_grid = self.display_handlers[serial_number]
+            display_grid.stop()
+            del self.display_handlers[serial_number]
 
         dimmer = self.dimmers[serial_number]
         dimmer.stop()
@@ -618,6 +643,79 @@ class StreamDeckServer:
 
     def get_marks(self, serial_number: str) -> Dict[Tuple[int, int], str]:
         return dict(self._marks.get(serial_number, {}))
+
+    def show_view(self, serial_number: str, buttons: Dict[int, ViewButton], timeout: float) -> None:
+        """Covers the current page with other buttons, without changing or saving a page. If a view is open, only
+        the buttons that differ are drawn. The view closes after the timeout in seconds, unless this is called again."""
+        with self._view_lock:
+            display_handler = self.display_handlers[serial_number]
+            old = self._views.get(serial_number)
+            if old is None:
+                was_asleep = self.dimmers[serial_number].asleep
+                self.reset_dimmer(serial_number)
+                display_handler.initialize_page(VIEW_PAGE)
+                view = View({}, was_asleep)
+            else:
+                view = old
+                if view.timer:
+                    view.timer.cancel()
+            for button in {*view.buttons, *buttons}:
+                new = buttons.get(button)
+                shown = view.buttons.get(button)
+                if (new and new.image) != (shown and shown.image):
+                    display_handler.replace(VIEW_PAGE, button, [PictureFilter(new.image)] if new else [])
+            view.buttons = buttons
+            view.timer = threading.Timer(timeout, self._view_timeout, (serial_number, view))
+            view.timer.daemon = True
+            view.timer.start()
+            self._views[serial_number] = view
+            if old is None:
+                display_handler.set_page(VIEW_PAGE)
+                display_handler.synchronize()
+
+    def _view_timeout(self, serial_number: str, view: View) -> None:
+        with self._view_lock:
+            # The program may have renewed the view while this waited for the lock
+            if self._views.get(serial_number) is view and view.timer is threading.current_thread():
+                self.hide_view(serial_number)
+
+    def hide_view(self, serial_number: str) -> bool:
+        """Closes the view and shows the page below it. Returns whether there was a view."""
+        with self._view_lock:
+            view = self._forget_view(serial_number)
+            if view is None:
+                return False
+            display_handler = self.display_handlers[serial_number]
+            display_handler.set_page(self.get_page(serial_number))
+            display_handler.synchronize()
+            if view.was_asleep:
+                self.sleep(serial_number)
+            return True
+
+    def _forget_view(self, serial_number: str) -> Optional[View]:
+        view = self._views.pop(serial_number, None)
+        if view and view.timer:
+            view.timer.cancel()
+        return view
+
+    def has_view(self, serial_number: str) -> bool:
+        return serial_number in self._views
+
+    def press_view_button(self, serial_number: str, button: int) -> Optional[str]:
+        """Returns the command of a button of the view, None if there is no view. Closes the view if the button
+        does that."""
+        with self._view_lock:
+            view = self._views.get(serial_number)
+            if view is None:
+                return None
+            pressed = view.buttons.get(button)
+            if pressed is None:
+                return ""
+            if pressed.close:
+                # Whoever presses a button does not want the display to go dark
+                view.was_asleep = False
+                self.hide_view(serial_number)
+            return pressed.command
 
     def sleep(self, serial_number: str) -> None:
         """Switches the display off. The next key press only switches it on again."""
@@ -1051,10 +1149,12 @@ class StreamDeckServer:
 
         display_handler = self.display_handlers[serial_number]
 
-        # Let the display know to process new set of pipelines
-        display_handler.set_page(page)
-        # Wait for at least one cycle
-        display_handler.synchronize()
+        with self._view_lock:
+            self._forget_view(serial_number)
+            # Let the display know to process new set of pipelines
+            display_handler.set_page(page)
+            # Wait for at least one cycle
+            display_handler.synchronize()
 
     def _update_streamdeck_filters(self, serial_number: str):
         """Updates the filters for all the StreamDeck buttons.

@@ -210,7 +210,23 @@ def handle_keypress(ui, deck_id: str, key: int, state: bool) -> None:
         if api.reset_dimmer(deck_id):
             return
 
+        command = api.press_view_button(deck_id, key)
+        if command is not None:
+            # The page below a view never reacts
+            run_button_command(command)
+            return
+
         press_button(ui, deck_id, api.get_page(deck_id), key)
+
+
+def run_button_command(command: str) -> None:
+    if not command:
+        return
+    try:
+        Popen(shlex.split(command))  # nosec, need to allow execution of arbitrary commands
+    except Exception as error:
+        print(f"The command '{command}' failed: {error}")
+        show_tray_warning_message("The command failed to execute.")
 
 
 def press_button(ui, deck_id: str, page: int, key: int) -> None:
@@ -223,12 +239,7 @@ def press_button(ui, deck_id: str, page: int, key: int) -> None:
     switch_page_action = api.get_button_switch_page_action(deck_id, page, key)
     switch_state = api.get_button_switch_state(deck_id, page, key)
 
-    if command:
-        try:
-            Popen(shlex.split(command))  # nosec, need to allow execution of arbitrary commands
-        except Exception as error:
-            print(f"The command '{command}' failed: {error}")
-            show_tray_warning_message("The command failed to execute.")
+    run_button_command(command)
 
     if keys:
         try:

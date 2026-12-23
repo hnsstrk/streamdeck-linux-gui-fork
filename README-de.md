@@ -55,7 +55,7 @@ Diese Schritte installieren den Fork. PyPI, das AUR und die Pakete der Distribut
 3. Installiere das Programm und starte es:
 
    ```bash
-   pipx install "git+https://github.com/hnsstrk/streamdeck-linux-gui-fork@v4.1.5+fork.4"
+   pipx install "git+https://github.com/hnsstrk/streamdeck-linux-gui-fork@v4.1.5+fork.5"
    streamdeck
    ```
 
@@ -267,6 +267,12 @@ with socket.socket(socket.AF_UNIX) as sock:
 ```
 
 Befehlsnamen schreibt man hier klein. Bei `set_buttons` steht die Liste im Feld `buttons`, bei `move_buttons` in `moves`, bei `copy_buttons` in `copies`, bei `clear_buttons` in `buttons`, bei `set_badges` in `badges` und bei `set_marks` in `marks`. Die Optionen `undoable`, `toggle` und `force` sind Felder mit dem Wert `true`. `get_image` liefert die PNG-Datei im Feld `image`, kodiert als Base64. `press_button` nimmt zusätzlich `expected_command` an und tut nichts, wenn die Taste ein anderes Kommando hat. Die Befehle, die es schon im Original gibt, und die für Farben und Schriftgröße brauchen außerdem das Feld `deck`, und `page`, wenn sie eine Taste ändern. Beide dürfen `null` sein.
+
+#### Ansichten
+
+`show_view` legt fertige Bilder über die aktuelle Seite, zum Beispiel um den Zustand eines Programms zu zeigen. Keine Seite wird geändert oder gespeichert. Jeder Eintrag in `buttons` hat die Felder `button` und `image` (eine PNG-Datei, kodiert als Base64), dazu auf Wunsch `command` und `close`. Mit `"close": true` schließt ein Tastendruck die Ansicht zugleich. Tasten ohne Eintrag bleiben schwarz und tun nichts.
+
+Die Ansicht schließt mit `hide_view`, bei einem Seitenwechsel oder nach `timeout` Sekunden (Vorgabe 10). Wer sie offen halten oder ändern will, sendet sie vorher noch einmal mit `"renew": true`. Dann werden nur geänderte Tasten neu gezeichnet, und eine am Stream Deck geschlossene Ansicht bleibt zu; die Antwort lautet dann `"open": false`. Beide Befehle gibt es nur am Socket.
 
 ### Verträglichkeit mit dem Original
 

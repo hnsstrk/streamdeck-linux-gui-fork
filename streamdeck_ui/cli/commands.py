@@ -2,10 +2,12 @@ import base64
 import io
 import os
 import re
+import shlex
 import typing as tp
 from copy import deepcopy
 
-from streamdeck_ui.api import StreamDeckServer, empty_button, is_empty
+from streamdeck_ui.api import StreamDeckServer, ViewButton, empty_button, is_empty
+from streamdeck_ui.display.picture_filter import PictureFilter
 from streamdeck_ui.model import (
     PAGE_ACTION_BACK,
     PAGE_ACTION_NEXT,
@@ -457,6 +459,74 @@ class SetMarksCommand:
         return {"marks": len(marks)}
 
 
+class ShowViewCommand:
+    """Covers the current page with finished pictures. The view is never saved and closes by itself when the program
+    that shows it stops renewing it."""
+
+    MAX_TIMEOUT_SECOND = 3600
+
+    def __init__(self, cfg):
+        self.deck_index = cfg.get("deck")
+        self.buttons = cfg["buttons"]
+        self.timeout = cfg.get("timeout", 10)
+        self.renew = cfg.get("renew") is True
+        if not isinstance(self.buttons, list):
+            raise ValueError("buttons must be a list")
+        if type(self.timeout) not in (int, float) or not 0 < self.timeout <= self.MAX_TIMEOUT_SECOND:
+            raise ValueError(f"timeout must be a number of seconds up to {self.MAX_TIMEOUT_SECOND}: {self.timeout!r}")
+
+    def execute(self, api: StreamDeckServer, ui):
+        deck_id = get_deck_id(ui, self.deck_index)
+        if self.renew and not api.has_view(deck_id):
+            # It was closed on the deck in the meantime and must not come back
+            return {"open": False}
+        buttons: tp.Dict[int, ViewButton] = {}
+        for index, entry in enumerate(self.buttons):
+            try:
+                button = self._place(api, deck_id, entry, buttons)
+                buttons[button] = self._button(entry)
+            except (ValueError, OSError) as error:
+                raise ValueError(f"buttons[{index}]: {error}") from error
+        api.show_view(deck_id, buttons, self.timeout)
+        return {"open": True}
+
+    @staticmethod
+    def _place(api: StreamDeckServer, deck_id: str, entry, used) -> int:
+        if not isinstance(entry, dict) or not {"button", "image"} <= set(entry) <= {
+            "button",
+            "image",
+            "command",
+            "close",
+        }:
+            raise ValueError("must be an object with button, image and optionally command and close")
+        button = entry["button"]
+        if type(button) is not int or not 0 <= button < api.decks_by_serial[deck_id].key_count():
+            raise ValueError(f"the button {button!r} does not exist")
+        if button in used:
+            raise ValueError(f"the button {button} is there twice")
+        return button
+
+    @staticmethod
+    def _button(entry) -> ViewButton:
+        image, command, close = entry["image"], entry.get("command", ""), entry.get("close", False)
+        if not isinstance(image, str) or not isinstance(command, str) or type(close) is not bool:
+            raise ValueError("image and command must be texts, close must be true or false")
+        shlex.split(command)
+        data = base64.b64decode(image, validate=True)
+        PictureFilter(data)
+        return ViewButton(data, command, close)
+
+
+class HideViewCommand:
+    """Shows the page below a view again"""
+
+    def __init__(self, cfg):
+        self.deck_index = cfg.get("deck")
+
+    def execute(self, api: StreamDeckServer, ui):
+        return {"closed": api.hide_view(get_deck_id(ui, self.deck_index))}
+
+
 class SleepCommand:
     """Switches the display off, or on again"""
 
@@ -797,6 +867,8 @@ COMMANDS: tp.Dict[str, tp.Callable[[dict], Command]] = {
     "remove_button_state": ChangeStatesCommand,
     "set_badges": SetBadgesCommand,
     "set_marks": SetMarksCommand,
+    "show_view": ShowViewCommand,
+    "hide_view": HideViewCommand,
     "sleep": SleepCommand,
     "wake": SleepCommand,
     "undo": UndoCommand,

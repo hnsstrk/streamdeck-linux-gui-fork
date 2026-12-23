@@ -13,6 +13,12 @@ from streamdeck_ui.display.filter import Filter
 from streamdeck_ui.display.keypress_filter import KeypressFilter
 from streamdeck_ui.display.pipeline import Pipeline
 
+VIEW_PAGE = -2
+"The page of a view. It is only kept here and never saved."
+
+MAX_CACHED_FRAMES = 4096
+"Frames in the format of the device, about 5 KB each. More than a page full of animations needs."
+
 
 class DisplayGrid:
     """
@@ -143,7 +149,7 @@ class DisplayGrid:
         start = time()
         last_page = -1
         execution_time = 0
-        frame_cache = {}
+        frame_cache: Dict[int, bytes] = {}
 
         while not self.quit.isSet():
             current_time = time()
@@ -192,9 +198,10 @@ class DisplayGrid:
                     # be checked and final bytes will be ready to pipe to the device.
 
                     if self.streamdeck.is_visual():
-                        # FIXME: This will be unbounded, old frames will need to be evicted
                         if hashcode not in frame_cache:
                             image = PILHelper.to_native_format(self.streamdeck, image)
+                            if len(frame_cache) >= MAX_CACHED_FRAMES:
+                                del frame_cache[next(iter(frame_cache))]
                             frame_cache[hashcode] = image
                         else:
                             image = frame_cache[hashcode]
@@ -242,7 +249,7 @@ class DisplayGrid:
             page (int): The page number to switch to.
         """
         with self.lock:
-            if self.current_page >= 0:
+            if self.current_page in self.pages:
                 # Ensure none of the button filters are active anymore
                 old_page = self.pages[self.current_page]
                 for _, pipeline in old_page.items():

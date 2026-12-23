@@ -7,6 +7,17 @@ All changes (including pre-releases) are now visible in the github release page 
 
 The releases of this fork are listed here. Everything below is the history of the original project.
 
+## 4.1.5+fork.5 - 23 December 2026
+
+### Features
+
+- `show_view` and `hide_view` on the command socket cover the current page with finished pictures, without changing
+  or saving a page. The view closes on a page switch, with a button, or when the program behind it stops renewing it.
+
+### Fixes
+
+- The cache for frames in the format of the device has a limit. It kept every picture that was ever shown.
+
 ## 4.1.5+fork.4 - 20 December 2026
 
 ### Features
